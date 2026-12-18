@@ -1,5 +1,6 @@
 package com.cameratopdf.ui.editor
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cameratopdf.R
 import com.cameratopdf.core.model.EnhancementMode
@@ -76,6 +78,7 @@ import com.cameratopdf.ui.components.ConfirmDialog
 import com.cameratopdf.ui.components.FileImage
 import com.cameratopdf.ui.components.RenameDialog
 import com.cameratopdf.ui.components.CropOverlay
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,6 +102,35 @@ fun EditorScreen(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25)
     ) { uris ->
         if (uris.isNotEmpty()) viewModel.onImagesPicked(uris)
+    }
+
+    // Hand capture to the device camera app. OEM camera apps apply their own
+    // multi-frame processing, which typically yields much better photos than
+    // the in-app CameraX pipeline. The result flows through the same
+    // normalize -> detect -> review path as gallery imports.
+    val context = LocalContext.current
+    var pendingSystemCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingSystemCameraFile by remember { mutableStateOf<File?>(null) }
+    val takeSystemPhoto = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingSystemCameraUri
+        val file = pendingSystemCameraFile
+        pendingSystemCameraUri = null
+        pendingSystemCameraFile = null
+        if (success && uri != null) {
+            viewModel.onImagesPicked(listOf(uri))
+        } else {
+            file?.delete()
+        }
+    }
+    val launchSystemCamera = {
+        val dir = File(context.cacheDir, "captures").apply { mkdirs() }
+        val file = File(dir, "sys_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        pendingSystemCameraUri = uri
+        pendingSystemCameraFile = file
+        takeSystemPhoto.launch(uri)
     }
 
     when {
@@ -218,6 +250,7 @@ fun EditorScreen(
                                 .fillMaxSize()
                                 .padding(24.dp),
                             onCamera = viewModel::openCamera,
+                            onSystemCamera = launchSystemCamera,
                             onImport = {
                                 pickImages.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -248,24 +281,47 @@ fun EditorScreen(
                                 )
                             }
                         }
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(12.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { viewModel.openCamera() },
-                                modifier = Modifier.weight(1f)
-                            ) { Text(stringResource(R.string.take_photo)) }
-                            OutlinedButton(
-                                onClick = {
-                                    pickImages.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text(stringResource(R.string.import_images)) }
+                                onClick = { showAddMenu = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.add_page))
+                            }
+                            DropdownMenu(
+                                expanded = showAddMenu,
+                                onDismissRequest = { showAddMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.take_photo)) },
+                                    onClick = {
+                                        showAddMenu = false
+                                        viewModel.openCamera()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.system_camera)) },
+                                    onClick = {
+                                        showAddMenu = false
+                                        launchSystemCamera()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.import_images)) },
+                                    onClick = {
+                                        showAddMenu = false
+                                        pickImages.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -313,6 +369,7 @@ fun EditorScreen(
 private fun EmptyPages(
     modifier: Modifier = Modifier,
     onCamera: () -> Unit,
+    onSystemCamera: () -> Unit,
     onImport: () -> Unit
 ) {
     Column(
@@ -335,6 +392,10 @@ private fun EmptyPages(
         Spacer(Modifier.height(24.dp))
         Button(onClick = onCamera, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.take_photo))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onSystemCamera, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.system_camera))
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {

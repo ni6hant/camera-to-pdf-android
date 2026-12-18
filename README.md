@@ -108,7 +108,7 @@ Implemented and verified on this workstation (Windows, PowerShell, Gradle wrappe
 
 | Area | Status |
 |---|---|
-| Camera capture (CameraX preview/photo, torch when supported, permission rationale/denial) | Implemented |
+| Camera capture (CameraX preview/photo, torch when supported, permission rationale/denial) or handoff to the device camera app for OEM-quality photos | Implemented |
 | Multi-image gallery import via Android Photo Picker, EXIF normalization, private staging | Implemented |
 | Automatic document quad detection, perspective correction, draggable manual corners, reset/auto-detect | Implemented |
 | Enhancement presets: Original, Grayscale, Document (adaptive binarization), live preview | Implemented |

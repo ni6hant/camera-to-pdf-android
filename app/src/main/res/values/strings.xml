@@ -14,6 +14,8 @@
     <string name="empty_library">No saved documents yet.</string>
     <string name="import_images">Import images</string>
     <string name="take_photo">Take photo</string>
+    <string name="system_camera">System camera</string>
+    <string name="add_page">Add page</string>
     <string name="export_pdf">Export PDF</string>
     <string name="run_ocr">Run OCR</string>
     <string name="accept">Accept</string>
