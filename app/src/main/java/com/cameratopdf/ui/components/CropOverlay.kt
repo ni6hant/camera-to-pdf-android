@@ -5,15 +5,22 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.cameratopdf.core.model.Quad
 import com.cameratopdf.core.model.Vec2
@@ -23,6 +30,9 @@ import kotlin.math.min
 /**
  * Interactive crop editor: shows [bitmap] fitted to the canvas and lets the
  * user drag the four corners of [quad] (in bitmap pixel coordinates).
+ *
+ * While a corner is dragged a magnified loupe appears just above it with a
+ * crosshair marking the exact corner position.
  *
  * The pointer handler is keyed only on the bitmap and reads the latest quad
  * through [rememberUpdatedState]; keying it on the quad would cancel the drag
@@ -39,11 +49,11 @@ fun CropOverlay(
     val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     val latestQuad by rememberUpdatedState(quad)
     val latestOnQuadChange by rememberUpdatedState(onQuadChange)
+    var dragIndex by remember { mutableIntStateOf(-1) }
 
     Canvas(
         modifier = modifier.pointerInput(bitmap) {
             val touchRadius = 56.dp.toPx()
-            var dragIndex = -1
             detectDragGestures(
                 onDragStart = { offset ->
                     val (offsetX, offsetY, scale) =
@@ -86,8 +96,8 @@ fun CropOverlay(
 
         drawImage(
             image = imageBitmap,
-            dstOffset = androidx.compose.ui.unit.IntOffset(offsetX.toInt(), offsetY.toInt()),
-            dstSize = androidx.compose.ui.unit.IntSize(drawW.toInt(), drawH.toInt())
+            dstOffset = IntOffset(offsetX.toInt(), offsetY.toInt()),
+            dstSize = IntSize(drawW.toInt(), drawH.toInt())
         )
 
         val displayed = quad.points.map { Offset(offsetX + it.x * scale, offsetY + it.y * scale) }
@@ -106,6 +116,54 @@ fun CropOverlay(
         // Corner guide lines for readability.
         drawLine(handleColor, displayed[0], displayed[2], strokeWidth = 1.dp.toPx(), alpha = 0.35f)
         drawLine(handleColor, displayed[1], displayed[3], strokeWidth = 1.dp.toPx(), alpha = 0.35f)
+
+        // Magnified corner loupe while dragging.
+        val active = dragIndex
+        if (active in quad.points.indices) {
+            val cornerBitmap = quad.points[active]
+            val corner = Offset(offsetX + cornerBitmap.x * scale, offsetY + cornerBitmap.y * scale)
+            val radius = 56.dp.toPx()
+            val gap = 28.dp.toPx()
+            val center = Offset(
+                corner.x.coerceIn(radius, size.width - radius),
+                (corner.y - radius - gap).coerceIn(radius, size.height - radius)
+            )
+            val zoom = 3f
+            val srcHalf = (radius / (scale * zoom)).coerceAtLeast(4f)
+            val srcSize = (srcHalf * 2).toInt().coerceAtLeast(8)
+            val sx = (cornerBitmap.x - srcHalf).toInt()
+                .coerceIn(0, (bitmap.width - srcSize).coerceAtLeast(0))
+            val sy = (cornerBitmap.y - srcHalf).toInt()
+                .coerceIn(0, (bitmap.height - srcSize).coerceAtLeast(0))
+            val dstOffset = IntOffset((center.x - radius).toInt(), (center.y - radius).toInt())
+            val dstSize = IntSize((radius * 2).toInt(), (radius * 2).toInt())
+            val circle = Path().apply {
+                addOval(
+                    Rect(
+                        center.x - radius,
+                        center.y - radius,
+                        center.x + radius,
+                        center.y + radius
+                    )
+                )
+            }
+            clipPath(circle) {
+                drawImage(
+                    image = imageBitmap,
+                    srcOffset = IntOffset(sx, sy),
+                    srcSize = IntSize(srcSize, srcSize),
+                    dstOffset = dstOffset,
+                    dstSize = dstSize,
+                    filterQuality = FilterQuality.High
+                )
+            }
+            drawCircle(Color.White, radius = radius, center = center, style = Stroke(3.dp.toPx()))
+            drawCircle(handleColor, radius = radius, center = center, style = Stroke(1.5.dp.toPx()))
+            // Crosshair marking the exact corner.
+            val arm = 13.dp.toPx()
+            drawLine(handleColor, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), strokeWidth = 2.dp.toPx())
+            drawLine(handleColor, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), strokeWidth = 2.dp.toPx())
+        }
     }
 }
 

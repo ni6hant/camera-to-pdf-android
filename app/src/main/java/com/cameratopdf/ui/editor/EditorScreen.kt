@@ -58,7 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -141,6 +143,7 @@ fun EditorScreen(
                 onEnhancementSelected = viewModel::onEnhancementSelected,
                 onResetCrop = viewModel::onResetCrop,
                 onAutoDetect = viewModel::onAutoDetect,
+                onCancelDetect = viewModel::onCancelAutoDetect,
                 onAccept = viewModel::onAcceptReview,
                 onCancel = viewModel::onCancelReview
             )
@@ -471,10 +474,10 @@ private fun ReviewPage(
     onEnhancementSelected: (EnhancementMode) -> Unit,
     onResetCrop: () -> Unit,
     onAutoDetect: () -> Unit,
+    onCancelDetect: () -> Unit,
     onAccept: () -> Unit,
     onCancel: () -> Unit
 ) {
-    var showPreviewTab by remember { mutableStateOf(false) }
     val previewImage = remember(review.preview) { review.preview?.asImageBitmap() }
 
     Scaffold(
@@ -495,10 +498,6 @@ private fun ReviewPage(
                 .padding(horizontal = 16.dp)
                 .fillMaxSize()
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !showPreviewTab, onClick = { showPreviewTab = false }, label = { Text("Crop") })
-                FilterChip(selected = showPreviewTab, onClick = { showPreviewTab = true }, label = { Text("Preview") })
-            }
             Spacer(Modifier.height(8.dp))
             Box(
                 modifier = Modifier
@@ -507,37 +506,61 @@ private fun ReviewPage(
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                if (showPreviewTab) {
-                    if (previewImage != null) {
+                CropOverlay(
+                    bitmap = review.sourcePreview,
+                    quad = review.quad,
+                    onQuadChange = onQuadChange,
+                    // Extra inset keeps corner handles out of the system
+                    // back-gesture zone at the screen edges.
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                )
+
+                // Live enhanced preview of the corrected page.
+                if (previewImage != null) {
+                    Card(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .width(104.dp)
+                    ) {
                         Image(
                             bitmap = previewImage,
                             contentDescription = "Enhanced preview",
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(8.dp),
+                                .fillMaxWidth()
+                                .padding(4.dp),
                             contentScale = ContentScale.Fit
                         )
-                    } else {
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                     }
-                } else {
-                    CropOverlay(
-                        bitmap = review.sourcePreview,
-                        quad = review.quad,
-                        onQuadChange = onQuadChange,
-                        // Extra inset keeps corner handles out of the system
-                        // back-gesture zone at the screen edges.
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 20.dp, vertical = 8.dp)
-                    )
                 }
-                if (review.previewing) {
-                    LinearProgressIndicator(
+
+                // Detection overlay: dims the page and offers immediate cancel.
+                if (review.detecting) {
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                    )
+                            .matchParentSize()
+                            .background(Color(0x99000000))
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = Color.White)
+                            Spacer(Modifier.height(12.dp))
+                            Text("Detecting page edges…", color = Color.White)
+                            TextButton(onClick = onCancelDetect) {
+                                Text(stringResource(R.string.cancel), color = Color.White)
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -581,7 +604,7 @@ private fun ReviewPage(
                 Button(
                     onClick = onAccept,
                     modifier = Modifier.weight(1f),
-                    enabled = !review.accepting
+                    enabled = !review.accepting && !review.detecting
                 ) {
                     if (review.accepting) {
                         CircularProgressIndicator(

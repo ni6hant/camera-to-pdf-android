@@ -44,6 +44,8 @@ data class ReviewState(
     val enhancement: EnhancementMode = EnhancementMode.ORIGINAL,
     val preview: Bitmap? = null,
     val previewing: Boolean = false,
+    /** True only while an explicit auto-detect run is active. */
+    val detecting: Boolean = false,
     val accepting: Boolean = false
 )
 
@@ -100,6 +102,7 @@ class EditorViewModel(
 
     private val importQueue = ArrayDeque<File>()
     private var previewJob: Job? = null
+    private var detectJob: Job? = null
 
     // ---------------------------------------------------------------- import
 
@@ -202,25 +205,38 @@ class EditorViewModel(
 
     fun onAutoDetect() {
         val review = local.value.review ?: return
-        viewModelScope.launch {
+        if (review.detecting) return
+        previewJob?.cancel()
+        detectJob?.cancel()
+        local.update { it.copy(review = it.review?.copy(detecting = true)) }
+        detectJob = viewModelScope.launch {
             val detection = runCatching { processor.detect(review.sourcePreview) }.getOrNull()
-            val current = local.value.review ?: return@launch
-            if (current.pageId != review.pageId) return@launch
+            val current = local.value.review
+            if (current == null || current.pageId != review.pageId) return@launch
             if (detection?.quad != null) {
                 local.update {
                     it.copy(
                         review = it.review?.copy(
                             quad = detection.quad,
                             detected = true,
-                            confidence = detection.confidence
+                            confidence = detection.confidence,
+                            detecting = false
                         )
                     )
                 }
+                schedulePreview()
             } else {
+                local.update { it.copy(review = it.review?.copy(detecting = false)) }
                 emit(MESSAGE_NO_DETECTION)
             }
-            schedulePreview()
         }
+    }
+
+    /** Cancels a running auto-detect; the previous quad is kept. */
+    fun onCancelAutoDetect() {
+        detectJob?.cancel()
+        detectJob = null
+        local.update { it.copy(review = it.review?.copy(detecting = false)) }
     }
 
     private fun schedulePreview() {
@@ -245,6 +261,7 @@ class EditorViewModel(
 
     fun onCancelReview() {
         previewJob?.cancel()
+        detectJob?.cancel()
         val review = local.value.review ?: return
         local.update { it.copy(review = null) }
         viewModelScope.launch(Dispatchers.IO) { review.sourceFile.delete() }
@@ -253,7 +270,9 @@ class EditorViewModel(
 
     fun onAcceptReview() {
         val review = local.value.review ?: return
-        if (review.accepting) return
+        if (review.accepting || review.detecting) return
+        detectJob?.cancel()
+        previewJob?.cancel()
         local.update { it.copy(review = it.review?.copy(accepting = true)) }
         viewModelScope.launch {
             var full: Bitmap? = null
