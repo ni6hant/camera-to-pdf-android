@@ -6,6 +6,7 @@ import com.cameratopdf.core.model.Quad
 import com.cameratopdf.core.validation.CropGeometry
 import com.cameratopdf.processing.detection.DetectionResult
 import com.cameratopdf.processing.detection.DocumentDetector
+import com.cameratopdf.processing.detection.ScanImage
 import com.cameratopdf.processing.enhancement.Enhancer
 import com.cameratopdf.processing.perspective.ArgbImage
 import com.cameratopdf.processing.perspective.PerspectiveWarper
@@ -25,8 +26,8 @@ class DefaultDocumentImageProcessor(
     override suspend fun detect(source: Bitmap): DetectionResult = withContext(dispatcher) {
         val preview = Bitmaps.scaleDown(source.copy(Bitmap.Config.ARGB_8888, false), DETECT_DIM)
         try {
-            val gray = Bitmaps.toGray(preview)
-            val result = DocumentDetector.detect(gray)
+            val scanImage = ScanImage.fromArgb(Bitmaps.toArgb(preview))
+            val result = DocumentDetector.detect(scanImage)
             // The detector ran on the downscaled preview; map corners back to
             // the caller's bitmap coordinate space.
             val scaleX = source.width.toFloat() / preview.width
