@@ -79,6 +79,13 @@ class ExportViewModel(
     private val _preview = MutableStateFlow<Bitmap?>(null)
     val preview: StateFlow<Bitmap?> = _preview
 
+    private val _previewPageIndex = MutableStateFlow(0)
+    val previewPageIndex: StateFlow<Int> = _previewPageIndex
+
+    /** True while the preview or exact size is being recomputed. */
+    private val _previewLoading = MutableStateFlow(false)
+    val previewLoading: StateFlow<Boolean> = _previewLoading
+
     private val _exportState = MutableStateFlow<ExportUiState>(ExportUiState.Idle)
     val exportState: StateFlow<ExportUiState> = _exportState
 
@@ -96,6 +103,7 @@ class ExportViewModel(
         viewModelScope.launch {
             pages.collect { list ->
                 if (list.isNotEmpty()) {
+                    _previewPageIndex.update { it.coerceIn(0, list.size - 1) }
                     scheduleMeasurement()
                     schedulePreview()
                 }
@@ -193,21 +201,37 @@ class ExportViewModel(
 
     // -------------------------------------------------------------- preview
 
+    fun selectPreviewPage(index: Int) {
+        val count = pages.value.size
+        if (count == 0) return
+        _previewPageIndex.value = index.coerceIn(0, count - 1)
+        schedulePreview()
+    }
+
     private fun schedulePreview() {
         previewJob?.cancel()
+        _previewLoading.value = true
         previewJob = viewModelScope.launch {
-            delay(300)
-            val first = repository.getPages(documentId).firstOrNull() ?: return@launch
+            delay(250)
+            val pageList = repository.getPages(documentId)
+            if (pageList.isEmpty()) {
+                _previewLoading.value = false
+                return@launch
+            }
+            val index = _previewPageIndex.value.coerceIn(0, pageList.size - 1)
+            val page = pageList[index]
             val snapshot = _settings.value
             val bitmap = withContext(Dispatchers.IO) {
                 runCatching {
                     exporter.renderPagePreview(
-                        PdfPageInput(first.processedPath, first.rotationDegrees),
+                        PdfPageInput(page.processedPath, page.rotationDegrees),
                         snapshot
                     )
                 }.getOrNull()
             }
-            if (bitmap != null && isActive) _preview.value = bitmap
+            if (!isActive) return@launch
+            if (bitmap != null) _preview.value = bitmap
+            _previewLoading.value = false
         }
     }
 

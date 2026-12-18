@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,9 +51,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +86,8 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
     val targetSizeKb by viewModel.targetSizeKb.collectAsStateWithLifecycle()
     val fitting by viewModel.fitting.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
+    val previewPageIndex by viewModel.previewPageIndex.collectAsStateWithLifecycle()
+    val previewLoading by viewModel.previewLoading.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -228,38 +237,95 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
 
-            Text("Output preview (100%)", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Output preview",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { viewModel.selectPreviewPage(previewPageIndex - 1) },
+                    enabled = previewPageIndex > 0
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Previous page")
+                }
+                Text(
+                    "${previewPageIndex + 1} / ${pages.size.coerceAtLeast(1)}",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                IconButton(
+                    onClick = { viewModel.selectPreviewPage(previewPageIndex + 1) },
+                    enabled = previewPageIndex < pages.size - 1
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Next page")
+                }
+            }
+            var zoom by remember { mutableStateOf(1f) }
+            var pan by remember { mutableStateOf(Offset.Zero) }
+            val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+                zoom = (zoom * zoomChange).coerceIn(0.25f, 5f)
+                pan += panChange
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { zoom = (zoom / 1.5f).coerceAtLeast(0.25f) },
+                    modifier = Modifier.size(width = 64.dp, height = 40.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                ) { Text("−") }
+                Text(
+                    "${(zoom * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+                OutlinedButton(
+                    onClick = { zoom = (zoom * 1.5f).coerceAtMost(5f) },
+                    modifier = Modifier.size(width = 64.dp, height = 40.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                ) { Text("+") }
+                TextButton(onClick = {
+                    zoom = 1f
+                    pan = Offset.Zero
+                }) { Text("Reset") }
+            }
+
+            val previewBusy = previewLoading ||
+                sizeEstimate is SizeEstimate.Calculating ||
+                fitting
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
+                    .height(280.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .transformable(transformState)
             ) {
                 val current = preview
                 if (current != null) {
-                    Box(
+                    Image(
+                        bitmap = remember(current) { current.asImageBitmap() },
+                        contentDescription = "PDF page preview",
                         modifier = Modifier
-                            .fillMaxSize()
-                            .horizontalScroll(rememberScrollState())
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        Image(
-                            bitmap = remember(current) { current.asImageBitmap() },
-                            contentDescription = "PDF page preview at 100% zoom",
-                            modifier = Modifier.size(
-                                width = with(density) { current.width.toFloat().toDp() },
-                                height = with(density) { current.height.toFloat().toDp() }
+                            .align(Alignment.Center)
+                            .graphicsLayer {
+                                translationX = pan.x
+                                translationY = pan.y
+                            }
+                            .alpha(if (previewBusy) 0.35f else 1f)
+                            .size(
+                                width = with(density) { (current.width * zoom).toDp() },
+                                height = with(density) { (current.height * zoom).toDp() }
                             ),
-                            contentScale = ContentScale.None
-                        )
-                    }
-                } else {
+                        contentScale = ContentScale.None
+                    )
+                }
+                if (previewBusy) {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                } else if (current == null) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 }
             }
             Text(
-                "Shown at 100% of the exported image - swipe inside to pan.",
+                "Pinch or drag to pan; + / − to zoom.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -28,12 +28,19 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-data class ReviewState(
+/**
+ * A page staged for review but not yet confirmed into the document. Its
+ * preview/quad/enhancement are per page, and it must be accepted individually.
+ */
+data class PendingPage(
     val pageId: String,
     val sourceFile: File,
     val sourcePreview: Bitmap,
@@ -44,7 +51,6 @@ data class ReviewState(
     val enhancement: EnhancementMode = EnhancementMode.ORIGINAL,
     val preview: Bitmap? = null,
     val previewing: Boolean = false,
-    /** True only while an explicit auto-detect run is active. */
     val detecting: Boolean = false,
     val accepting: Boolean = false
 )
@@ -53,9 +59,11 @@ data class EditorUiState(
     val document: Document? = null,
     val pages: List<Page> = emptyList(),
     val loading: Boolean = true,
-    val review: ReviewState? = null,
+    val pending: List<PendingPage> = emptyList(),
+    val selectedPending: Int = 0,
     val importing: Boolean = false,
     val importRemaining: Int = 0,
+    val importTotal: Int = 0,
     val deleted: Boolean = false
 )
 
@@ -72,9 +80,11 @@ class EditorViewModel(
     }
 
     private data class LocalState(
-        val review: ReviewState? = null,
+        val pending: List<PendingPage> = emptyList(),
+        val selectedPending: Int = 0,
         val importing: Boolean = false,
         val importRemaining: Int = 0,
+        val importTotal: Int = 0,
         val deleted: Boolean = false
     )
 
@@ -90,9 +100,14 @@ class EditorViewModel(
                 document = document,
                 pages = pages,
                 loading = false,
-                review = localState.review,
+                pending = localState.pending,
+                selectedPending = localState.selectedPending.coerceIn(
+                    0,
+                    (localState.pending.size - 1).coerceAtLeast(0)
+                ),
                 importing = localState.importing,
                 importRemaining = localState.importRemaining,
+                importTotal = localState.importTotal,
                 deleted = localState.deleted
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EditorUiState())
@@ -100,234 +115,268 @@ class EditorViewModel(
     private val messagesChannel = Channel<String>(Channel.BUFFERED)
     val messages = messagesChannel.receiveAsFlow()
 
-    private val importQueue = ArrayDeque<File>()
-    private var previewJob: Job? = null
-    private var detectJob: Job? = null
+    private val detectionMutex = Mutex()
+    private val detectJobs = mutableMapOf<String, Job>()
+    private val previewJobs = mutableMapOf<String, Job>()
+    private val acceptJobs = mutableMapOf<String, Job>()
 
     // ---------------------------------------------------------------- import
 
     fun onImagesPicked(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        android.util.Log.d(TAG, "onImagesPicked: ${uris.size} image(s)")
         viewModelScope.launch {
-            local.update { it.copy(importing = true, importRemaining = uris.size) }
-            val staged = mutableListOf<File>()
+            local.update {
+                it.copy(importing = true, importTotal = uris.size, importRemaining = uris.size)
+            }
             for (uri in uris) {
-                val target = fileStore.newStagingFile()
-                var ok = withContext(Dispatchers.IO) {
-                    runCatching { Bitmaps.normalizeUriToFile(contentResolver, uri, target) }
-                        .getOrDefault(false)
+                if (local.value.pending.size >= MAX_PENDING_PAGES) {
+                    emit(MESSAGE_PAGE_LIMIT)
+                    break
                 }
-                if (!ok) {
-                    // One retry: content providers occasionally fail a first
-                    // read (e.g. while transcoding or after a process restart).
-                    ok = withContext(Dispatchers.IO) {
-                        runCatching { Bitmaps.normalizeUriToFile(contentResolver, uri, target) }
-                            .getOrDefault(false)
-                    }
-                }
-                if (ok) {
-                    staged += target
-                } else {
-                    target.delete()
-                    android.util.Log.w(TAG, "Image normalization failed")
-                    emit(MESSAGE_IMPORT_FAILED)
-                }
-                local.update { state ->
-                    state.copy(importRemaining = (state.importRemaining - 1).coerceAtLeast(0))
+                stageAndAdd(uri)
+                local.update {
+                    it.copy(importRemaining = (it.importRemaining - 1).coerceAtLeast(0))
                 }
             }
             local.update { it.copy(importing = false, importRemaining = 0) }
-            importQueue.addAll(staged)
-            beginNextReview()
         }
     }
 
-    // ---------------------------------------------------------------- review
-
-    private fun beginNextReview() {
-        val next = importQueue.removeFirstOrNull()
-        android.util.Log.d(TAG, "beginNextReview: queued=${importQueue.size} next=${next != null}")
-        if (next == null) {
-            local.update { it.copy(review = null) }
+    private suspend fun stageAndAdd(uri: Uri) {
+        val target = fileStore.newStagingFile()
+        var ok = withContext(Dispatchers.IO) {
+            runCatching { Bitmaps.normalizeUriToFile(contentResolver, uri, target) }
+                .getOrDefault(false)
+        }
+        if (!ok) {
+            // One retry: content providers occasionally fail a first read.
+            ok = withContext(Dispatchers.IO) {
+                runCatching { Bitmaps.normalizeUriToFile(contentResolver, uri, target) }
+                    .getOrDefault(false)
+            }
+        }
+        if (!ok) {
+            target.delete()
+            emit(MESSAGE_IMPORT_FAILED)
             return
         }
-        viewModelScope.launch {
-            val preview = withContext(Dispatchers.IO) {
-                Bitmaps.decodeFile(next, REVIEW_PREVIEW_DIM)
-            }
-            if (preview == null) {
-                android.util.Log.w(TAG, "Review preview decode failed")
-                next.delete()
-                emit(MESSAGE_IMPORT_FAILED)
-                beginNextReview()
-                return@launch
-            }
-            val detection = runCatching { processor.detect(preview) }.getOrNull()
-            android.util.Log.d(TAG, "Detection: ${if (detection?.detected == true) "found" else "none"}")
-            val quad = detection?.quad ?: Quad.fullImage(preview.width, preview.height)
-            local.update {
-                it.copy(
-                    review = ReviewState(
-                        pageId = UUID.randomUUID().toString(),
-                        sourceFile = next,
-                        sourcePreview = preview,
+        val preview = withContext(Dispatchers.IO) {
+            Bitmaps.decodeFile(target, REVIEW_PREVIEW_DIM)
+        }
+        if (preview == null) {
+            target.delete()
+            emit(MESSAGE_IMPORT_FAILED)
+            return
+        }
+        val page = PendingPage(
+            pageId = UUID.randomUUID().toString(),
+            sourceFile = target,
+            sourcePreview = preview,
+            quad = Quad.fullImage(preview.width, preview.height),
+            detected = false,
+            confidence = 0f,
+            detecting = true
+        )
+        local.update { it.copy(pending = it.pending + page) }
+        runDetection(page.pageId)
+    }
+
+    // -------------------------------------------------------------- pending
+
+    fun selectPending(index: Int) {
+        val clamped = index.coerceIn(0, (local.value.pending.size - 1).coerceAtLeast(0))
+        local.update { it.copy(selectedPending = clamped) }
+        local.value.pending.getOrNull(clamped)?.let { page ->
+            if (page.preview == null && !page.previewing) schedulePreview(page.pageId)
+        }
+    }
+
+    fun movePending(offset: Int) {
+        val state = local.value
+        val from = state.selectedPending
+        val to = (from + offset).coerceIn(0, (state.pending.size - 1).coerceAtLeast(0))
+        if (from == to || state.pending.isEmpty()) return
+        val reordered = state.pending.toMutableList()
+        val item = reordered.removeAt(from)
+        reordered.add(to, item)
+        local.update { it.copy(pending = reordered, selectedPending = to) }
+    }
+
+    fun discardPending(pageId: String) {
+        cancelJobs(pageId)
+        val page = local.value.pending.firstOrNull { it.pageId == pageId } ?: return
+        local.update { state ->
+            val remaining = state.pending.filterNot { it.pageId == pageId }
+            state.copy(
+                pending = remaining,
+                selectedPending = state.selectedPending.coerceIn(0, (remaining.size - 1).coerceAtLeast(0))
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) { page.sourceFile.delete() }
+    }
+
+    /** Leaves review, discarding unconfirmed pending pages. */
+    fun finishReview() {
+        val remaining = local.value.pending
+        remaining.forEach { cancelJobs(it.pageId) }
+        local.update { it.copy(pending = emptyList(), selectedPending = 0) }
+        viewModelScope.launch(Dispatchers.IO) { remaining.forEach { it.sourceFile.delete() } }
+    }
+
+    private fun pendingPage(pageId: String): PendingPage? =
+        local.value.pending.firstOrNull { it.pageId == pageId }
+
+    private fun selectedPage(): PendingPage? =
+        local.value.pending.getOrNull(local.value.selectedPending)
+
+    private fun updatePending(pageId: String, transform: (PendingPage) -> PendingPage) {
+        local.update { state ->
+            state.copy(pending = state.pending.map { if (it.pageId == pageId) transform(it) else it })
+        }
+    }
+
+    private fun cancelJobs(pageId: String) {
+        detectJobs.remove(pageId)?.cancel()
+        previewJobs.remove(pageId)?.cancel()
+        acceptJobs.remove(pageId)?.cancel()
+    }
+
+    // ------------------------------------------------------------- detection
+
+    private fun runDetection(pageId: String) {
+        detectJobs[pageId]?.cancel()
+        detectJobs[pageId] = viewModelScope.launch {
+            detectionMutex.withLock {
+                val page = pendingPage(pageId) ?: return@launch
+                val detection = runCatching { processor.detect(page.sourcePreview) }.getOrNull()
+                if (!isActive) return@launch
+                val quad = detection?.quad
+                    ?: Quad.fullImage(page.sourcePreview.width, page.sourcePreview.height)
+                updatePending(pageId) {
+                    it.copy(
                         quad = quad,
                         detected = detection?.detected == true,
-                        confidence = detection?.confidence ?: 0f
+                        confidence = detection?.confidence ?: 0f,
+                        detecting = false
                     )
-                )
+                }
+                if (selectedPage()?.pageId == pageId) schedulePreview(pageId)
             }
-            schedulePreview()
         }
-    }
-
-    fun onQuadChange(quad: Quad) {
-        val review = local.value.review ?: return
-        val clamped = CropGeometry.clampToBounds(quad, review.sourcePreview.width, review.sourcePreview.height)
-        local.update { it.copy(review = it.review?.copy(quad = clamped)) }
-        schedulePreview()
-    }
-
-    fun onEnhancementSelected(mode: EnhancementMode) {
-        if (local.value.review?.enhancement == mode) return
-        local.update { it.copy(review = it.review?.copy(enhancement = mode)) }
-        schedulePreview()
-    }
-
-    fun onResetCrop() {
-        val review = local.value.review ?: return
-        local.update {
-            it.copy(review = it.review?.copy(quad = Quad.fullImage(review.sourcePreview.width, review.sourcePreview.height)))
-        }
-        schedulePreview()
     }
 
     fun onAutoDetect() {
-        val review = local.value.review ?: return
-        if (review.detecting) return
-        previewJob?.cancel()
-        detectJob?.cancel()
-        local.update { it.copy(review = it.review?.copy(detecting = true)) }
-        detectJob = viewModelScope.launch {
-            val detection = runCatching { processor.detect(review.sourcePreview) }.getOrNull()
-            val current = local.value.review
-            if (current == null || current.pageId != review.pageId) return@launch
-            if (detection?.quad != null) {
-                local.update {
-                    it.copy(
-                        review = it.review?.copy(
-                            quad = detection.quad,
-                            detected = true,
-                            confidence = detection.confidence,
-                            detecting = false
-                        )
-                    )
-                }
-                schedulePreview()
-            } else {
-                local.update { it.copy(review = it.review?.copy(detecting = false)) }
-                emit(MESSAGE_NO_DETECTION)
-            }
-        }
+        val page = selectedPage() ?: return
+        if (page.detecting) return
+        previewJobs.remove(page.pageId)?.cancel()
+        updatePending(page.pageId) { it.copy(detecting = true) }
+        runDetection(page.pageId)
     }
 
-    /** Cancels a running auto-detect; the previous quad is kept. */
+    /** Cancels detection for the selected page; the current quad is kept. */
     fun onCancelAutoDetect() {
-        detectJob?.cancel()
-        detectJob = null
-        local.update { it.copy(review = it.review?.copy(detecting = false)) }
+        val page = selectedPage() ?: return
+        detectJobs.remove(page.pageId)?.cancel()
+        updatePending(page.pageId) { it.copy(detecting = false) }
     }
 
-    private fun schedulePreview() {
-        previewJob?.cancel()
-        previewJob = viewModelScope.launch {
+    // ------------------------------------------------------------ crop/effects
+
+    fun onQuadChange(quad: Quad) {
+        val page = selectedPage() ?: return
+        val clamped = CropGeometry.clampToBounds(quad, page.sourcePreview.width, page.sourcePreview.height)
+        updatePending(page.pageId) { it.copy(quad = clamped) }
+        schedulePreview(page.pageId)
+    }
+
+    fun onEnhancementSelected(mode: EnhancementMode) {
+        val page = selectedPage() ?: return
+        if (page.enhancement == mode) return
+        updatePending(page.pageId) { it.copy(enhancement = mode) }
+        schedulePreview(page.pageId)
+    }
+
+    fun onResetCrop() {
+        val page = selectedPage() ?: return
+        updatePending(page.pageId) {
+            it.copy(quad = Quad.fullImage(it.sourcePreview.width, it.sourcePreview.height))
+        }
+        schedulePreview(page.pageId)
+    }
+
+    private fun schedulePreview(pageId: String) {
+        previewJobs[pageId]?.cancel()
+        previewJobs[pageId] = viewModelScope.launch {
             delay(220)
-            val review = local.value.review ?: return@launch
-            local.update { it.copy(review = it.review?.copy(previewing = true)) }
+            val page = pendingPage(pageId) ?: return@launch
+            updatePending(pageId) { it.copy(previewing = true) }
             val preview = runCatching {
-                processor.preview(review.sourcePreview, review.quad, review.enhancement, PREVIEW_MAX_DIM)
+                processor.preview(page.sourcePreview, page.quad, page.enhancement, PREVIEW_MAX_DIM)
             }.getOrNull()
-            val current = local.value.review
-            if (current != null && current.pageId == review.pageId &&
-                current.quad == review.quad && current.enhancement == review.enhancement
-            ) {
-                local.update {
-                    it.copy(review = it.review?.copy(preview = preview, previewing = false))
-                }
+            if (!isActive) return@launch
+            val current = pendingPage(pageId) ?: return@launch
+            if (current.quad == page.quad && current.enhancement == page.enhancement) {
+                updatePending(pageId) { it.copy(preview = preview, previewing = false) }
             }
         }
     }
 
-    fun onCancelReview() {
-        previewJob?.cancel()
-        detectJob?.cancel()
-        val review = local.value.review ?: return
-        local.update { it.copy(review = null) }
-        viewModelScope.launch(Dispatchers.IO) { review.sourceFile.delete() }
-        beginNextReview()
-    }
+    // ---------------------------------------------------------------- accept
 
-    fun onAcceptReview() {
-        val review = local.value.review ?: return
-        if (review.accepting || review.detecting) return
-        detectJob?.cancel()
-        previewJob?.cancel()
-        local.update { it.copy(review = it.review?.copy(accepting = true)) }
-        viewModelScope.launch {
+    fun onAcceptPending() {
+        val page = selectedPage() ?: return
+        if (page.accepting || page.detecting) return
+        updatePending(page.pageId) { it.copy(accepting = true) }
+        acceptJobs[page.pageId] = viewModelScope.launch {
             var full: Bitmap? = null
             var corrected: Bitmap? = null
             var enhanced: Bitmap? = null
             var thumb: Bitmap? = null
             try {
                 full = withContext(Dispatchers.IO) {
-                    Bitmaps.decodeFile(review.sourceFile, Bitmaps.MAX_SOURCE_DIMENSION)
+                    Bitmaps.decodeFile(page.sourceFile, Bitmaps.MAX_SOURCE_DIMENSION)
                 } ?: throw IllegalStateException("Source image could not be decoded")
 
-                val scaleX = full.width.toFloat() / review.sourcePreview.width
-                val scaleY = full.height.toFloat() / review.sourcePreview.height
-                val quadFull = CropGeometry.scaleQuad(review.quad, scaleX, scaleY)
-                val validation = CropGeometry.validate(quadFull, full.width, full.height)
-                if (!validation.isValid) {
+                val scaleX = full.width.toFloat() / page.sourcePreview.width
+                val scaleY = full.height.toFloat() / page.sourcePreview.height
+                val quadFull = CropGeometry.scaleQuad(page.quad, scaleX, scaleY)
+                if (!CropGeometry.validate(quadFull, full.width, full.height).isValid) {
                     emit(MESSAGE_INVALID_CROP)
-                    local.update { it.copy(review = it.review?.copy(accepting = false)) }
+                    updatePending(page.pageId) { it.copy(accepting = false) }
                     return@launch
                 }
 
                 corrected = processor.correctPerspective(full, quadFull, DefaultDocumentImageProcessor.MAX_OUTPUT_DIM)
-                enhanced = processor.enhance(corrected, review.enhancement)
+                enhanced = processor.enhance(corrected, page.enhancement)
                 if (enhanced !== corrected) corrected.recycle()
                 corrected = null
 
                 thumb = Bitmaps.thumbnail(enhanced, THUMB_DIM)
-                val docId = documentId
-                val pageId = review.pageId
-                val sourceTarget = fileStore.sourceFile(docId, pageId)
+                val sourceTarget = fileStore.sourceFile(documentId, page.pageId)
                 sourceTarget.parentFile?.mkdirs()
-                check(review.sourceFile.copyTo(sourceTarget, overwrite = true).length() > 0L)
-                fileStore.writeProcessed(docId, pageId, enhanced)
-                fileStore.writeThumbnail(docId, pageId, thumb)
+                check(page.sourceFile.copyTo(sourceTarget, overwrite = true).length() > 0L)
+                fileStore.writeProcessed(documentId, page.pageId, enhanced)
+                fileStore.writeThumbnail(documentId, page.pageId, thumb)
 
                 repository.insertPage(
-                    documentId = docId,
-                    pageId = pageId,
+                    documentId = documentId,
+                    pageId = page.pageId,
                     sourcePath = sourceTarget.absolutePath,
-                    processedPath = fileStore.processedFile(docId, pageId).absolutePath,
-                    thumbnailPath = fileStore.thumbnailFile(docId, pageId).absolutePath,
+                    processedPath = fileStore.processedFile(documentId, page.pageId).absolutePath,
+                    thumbnailPath = fileStore.thumbnailFile(documentId, page.pageId).absolutePath,
                     width = enhanced.width,
                     height = enhanced.height,
-                    enhancement = review.enhancement
+                    enhancement = page.enhancement
                 )
-                review.sourceFile.delete()
-                local.update { it.copy(review = null) }
+                page.sourceFile.delete()
                 emit(MESSAGE_PAGE_ADDED)
-                beginNextReview()
+                discardPending(page.pageId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w(TAG, "Failed to add page: ${e.javaClass.simpleName}")
-                fileStore.deletePageFiles(documentId, review.pageId)
-                local.update { it.copy(review = it.review?.copy(accepting = false)) }
+                fileStore.deletePageFiles(documentId, page.pageId)
+                updatePending(page.pageId) { it.copy(accepting = false) }
                 emit(MESSAGE_PAGE_FAILED)
             } finally {
                 full?.recycle()
@@ -374,14 +423,16 @@ class EditorViewModel(
     companion object {
         const val ARG_DOCUMENT_ID = "documentId"
         private const val TAG = "EditorViewModel"
-        private const val REVIEW_PREVIEW_DIM = 1600
-        private const val PREVIEW_MAX_DIM = 900
+        private const val REVIEW_PREVIEW_DIM = 1280
+        private const val PREVIEW_MAX_DIM = 640
         private const val THUMB_DIM = 360
+        const val MAX_PENDING_PAGES = 12
 
         const val MESSAGE_IMPORT_FAILED = "Could not read the selected image."
         const val MESSAGE_NO_DETECTION = "No page edges detected. Adjust the corners manually."
         const val MESSAGE_INVALID_CROP = "The crop area is invalid. Adjust the corners."
         const val MESSAGE_PAGE_ADDED = "Page added to the document."
         const val MESSAGE_PAGE_FAILED = "Could not add the page. Your source image was kept."
+        const val MESSAGE_PAGE_LIMIT = "Up to $MAX_PENDING_PAGES images can be reviewed at once."
     }
 }

@@ -4,9 +4,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,9 +69,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -75,10 +76,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cameratopdf.R
 import com.cameratopdf.core.model.EnhancementMode
 import com.cameratopdf.core.model.Page
+import com.cameratopdf.core.model.Quad
 import com.cameratopdf.ui.components.ConfirmDialog
+import com.cameratopdf.ui.components.CropOverlay
 import com.cameratopdf.ui.components.FileImage
 import com.cameratopdf.ui.components.RenameDialog
-import com.cameratopdf.ui.components.CropOverlay
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,10 +107,8 @@ fun EditorScreen(
         if (uris.isNotEmpty()) viewModel.onImagesPicked(uris)
     }
 
-    // Hand capture to the device camera app. OEM camera apps apply their own
-    // multi-frame processing, which typically yields much better photos than
-    // the in-app CameraX pipeline. The result flows through the same
-    // normalize -> detect -> review path as gallery imports.
+    // Hand capture to the device camera app; the result flows through the
+    // same staging -> detection -> review path as gallery imports.
     val context = LocalContext.current
     var pendingSystemCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingSystemCameraFile by remember { mutableStateOf<File?>(null) }
@@ -134,223 +134,491 @@ fun EditorScreen(
         takeSystemPhoto.launch(uri)
     }
 
-    when {
-        state.review != null -> {
-            val review = state.review!!
-            ReviewPage(
-                review = review,
-                onQuadChange = viewModel::onQuadChange,
-                onEnhancementSelected = viewModel::onEnhancementSelected,
-                onResetCrop = viewModel::onResetCrop,
-                onAutoDetect = viewModel::onAutoDetect,
-                onCancelDetect = viewModel::onCancelAutoDetect,
-                onAccept = viewModel::onAcceptReview,
-                onCancel = viewModel::onCancelReview
-            )
-        }
-        else -> {
-            var showRename by remember { mutableStateOf(false) }
-            var showDeleteDocument by remember { mutableStateOf(false) }
-            var pageToDelete by remember { mutableStateOf<Page?>(null) }
-            var showAddMenu by remember { mutableStateOf(false) }
-            var showDocMenu by remember { mutableStateOf(false) }
+    if (state.pending.isNotEmpty()) {
+        MultiPageReview(
+            pending = state.pending,
+            selectedIndex = state.selectedPending,
+            snackbarHostState = snackbarHostState,
+            onSelect = viewModel::selectPending,
+            onMove = viewModel::movePending,
+            onQuadChange = viewModel::onQuadChange,
+            onEnhancement = viewModel::onEnhancementSelected,
+            onReset = viewModel::onResetCrop,
+            onAutoDetect = viewModel::onAutoDetect,
+            onCancelDetect = viewModel::onCancelAutoDetect,
+            onAccept = viewModel::onAcceptPending,
+            onDiscard = viewModel::discardPending,
+            onClose = viewModel::finishReview
+        )
+        return
+    }
 
-            Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = state.document?.title ?: stringResource(R.string.editor_title),
-                                maxLines = 1
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                            }
-                        },
-                        actions = {
-                            IconButton(
-                                onClick = { onOcr(viewModel.documentId) },
-                                enabled = state.pages.isNotEmpty()
-                            ) {
-                                Icon(Icons.Filled.List, contentDescription = stringResource(R.string.ocr_title))
-                            }
-                            IconButton(onClick = { showRename = true }) {
-                                Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.rename))
-                            }
-                            Box {
-                                IconButton(onClick = { showDocMenu = true }) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_actions))
-                                }
-                                DropdownMenu(expanded = showDocMenu, onDismissRequest = { showDocMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.export_pdf)) },
-                                        enabled = state.pages.isNotEmpty(),
-                                        onClick = {
-                                            showDocMenu = false
-                                            onExport(viewModel.documentId)
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.delete)) },
-                                        onClick = {
-                                            showDocMenu = false
-                                            showDeleteDocument = true
-                                        }
-                                    )
-                                }
-                            }
-                        }
+    var showRename by remember { mutableStateOf(false) }
+    var showDeleteDocument by remember { mutableStateOf(false) }
+    var pageToDelete by remember { mutableStateOf<Page?>(null) }
+    var showAddMenu by remember { mutableStateOf(false) }
+    var showDocMenu by remember { mutableStateOf(false) }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = state.document?.title ?: stringResource(R.string.editor_title),
+                        maxLines = 1
                     )
                 },
-                bottomBar = {
-                    if (state.pages.isNotEmpty()) {
-                        Surface(tonalElevation = 3.dp) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = pluralStringResource(R.plurals.page_count, state.pages.size, state.pages.size),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedButton(
-                                    onClick = { onOcr(viewModel.documentId) }
-                                ) { Text(stringResource(R.string.run_ocr)) }
-                                Spacer(Modifier.width(8.dp))
-                                Button(onClick = { onExport(viewModel.documentId) }) {
-                                    Text(stringResource(R.string.export_pdf))
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { onOcr(viewModel.documentId) },
+                        enabled = state.pages.isNotEmpty()
+                    ) {
+                        Icon(Icons.Filled.List, contentDescription = stringResource(R.string.ocr_title))
+                    }
+                    IconButton(onClick = { showRename = true }) {
+                        Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.rename))
+                    }
+                    Box {
+                        IconButton(onClick = { showDocMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_actions))
+                        }
+                        DropdownMenu(expanded = showDocMenu, onDismissRequest = { showDocMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.export_pdf)) },
+                                enabled = state.pages.isNotEmpty(),
+                                onClick = {
+                                    showDocMenu = false
+                                    onExport(viewModel.documentId)
                                 }
-                            }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.delete)) },
+                                onClick = {
+                                    showDocMenu = false
+                                    showDeleteDocument = true
+                                }
+                            )
                         }
                     }
                 }
-            ) { innerPadding ->
-                Column(
-                    modifier = Modifier
-                        .padding(innerPadding)
-                        .fillMaxSize()
-                ) {
-                    if (state.importing) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            )
+        },
+        bottomBar = {
+            if (state.pages.isNotEmpty()) {
+                Surface(tonalElevation = 3.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = pluralStringResource(R.plurals.page_count, state.pages.size, state.pages.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = { onOcr(viewModel.documentId) }) {
+                            Text(stringResource(R.string.run_ocr))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { onExport(viewModel.documentId) }) {
+                            Text(stringResource(R.string.export_pdf))
+                        }
                     }
-                    if (state.pages.isEmpty()) {
-                        EmptyPages(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            onSystemCamera = launchSystemCamera,
-                            onImport = {
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize()
+        ) {
+            if (state.importing) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = "Preparing images… ${state.importRemaining} remaining",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            if (state.pages.isEmpty()) {
+                EmptyPages(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    onSystemCamera = launchSystemCamera,
+                    onImport = {
+                        pickImages.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                )
+            } else {
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(state.pages.size, key = { state.pages[it].id }) { index ->
+                        val page = state.pages[index]
+                        PageCard(
+                            page = page,
+                            index = index,
+                            canMoveEarlier = index > 0,
+                            canMoveLater = index < state.pages.size - 1,
+                            onRotateLeft = { viewModel.rotatePage(page.id, -90) },
+                            onRotateRight = { viewModel.rotatePage(page.id, 90) },
+                            onMoveEarlier = { viewModel.movePage(page.id, -1) },
+                            onMoveLater = { viewModel.movePage(page.id, 1) },
+                            onDuplicate = { viewModel.duplicatePage(page.id) },
+                            onDelete = { pageToDelete = page }
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showAddMenu = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.add_page))
+                    }
+                    DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.system_camera)) },
+                            onClick = {
+                                showAddMenu = false
+                                launchSystemCamera()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.import_images)) },
+                            onClick = {
+                                showAddMenu = false
                                 pickImages.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             }
                         )
-                    } else {
-                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(state.pages.size, key = { state.pages[it].id }) { index ->
-                                val page = state.pages[index]
-                                PageCard(
-                                    page = page,
-                                    index = index,
-                                    canMoveEarlier = index > 0,
-                                    canMoveLater = index < state.pages.size - 1,
-                                    onRotateLeft = { viewModel.rotatePage(page.id, -90) },
-                                    onRotateRight = { viewModel.rotatePage(page.id, 90) },
-                                    onMoveEarlier = { viewModel.movePage(page.id, -1) },
-                                    onMoveLater = { viewModel.movePage(page.id, 1) },
-                                    onDuplicate = { viewModel.duplicatePage(page.id) },
-                                    onDelete = { pageToDelete = page }
-                                )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRename) {
+        RenameDialog(
+            initialName = state.document?.title.orEmpty(),
+            onConfirm = {
+                viewModel.renameDocument(it)
+                showRename = false
+            },
+            onDismiss = { showRename = false }
+        )
+    }
+    if (showDeleteDocument) {
+        ConfirmDialog(
+            title = stringResource(R.string.delete_document_title),
+            message = stringResource(R.string.delete_document_message),
+            confirmLabel = stringResource(R.string.delete),
+            onConfirm = {
+                showDeleteDocument = false
+                viewModel.deleteDocument()
+            },
+            onDismiss = { showDeleteDocument = false }
+        )
+    }
+    pageToDelete?.let { page ->
+        ConfirmDialog(
+            title = stringResource(R.string.delete_page_title),
+            message = stringResource(R.string.delete_page_message),
+            confirmLabel = stringResource(R.string.delete),
+            onConfirm = {
+                pageToDelete = null
+                viewModel.deletePage(page.id)
+            },
+            onDismiss = { pageToDelete = null }
+        )
+    }
+}
+
+// ---------------------------------------------------------------- review
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MultiPageReview(
+    pending: List<PendingPage>,
+    selectedIndex: Int,
+    snackbarHostState: SnackbarHostState,
+    onSelect: (Int) -> Unit,
+    onMove: (Int) -> Unit,
+    onQuadChange: (Quad) -> Unit,
+    onEnhancement: (EnhancementMode) -> Unit,
+    onReset: () -> Unit,
+    onAutoDetect: () -> Unit,
+    onCancelDetect: () -> Unit,
+    onAccept: () -> Unit,
+    onDiscard: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    val index = selectedIndex.coerceIn(0, pending.size - 1)
+    val page = pending[index]
+    var showResult by remember(page.pageId) { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
+    var discardTarget by remember { mutableStateOf<PendingPage?>(null) }
+    val previewImage = remember(page.preview) { page.preview?.asImageBitmap() }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Review pages (${index + 1}/${pending.size})") },
+                navigationIcon = {
+                    IconButton(onClick = { confirmClose = true }) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close))
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize()
+        ) {
+            // Page selector strip.
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(pending, key = { _, p -> p.pageId }) { itemIndex, item ->
+                    val thumb = remember(item.sourcePreview) { item.sourcePreview.asImageBitmap() }
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(
+                                width = if (itemIndex == index) 2.dp else 1.dp,
+                                color = if (itemIndex == index) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onSelect(itemIndex) }
+                    ) {
+                        Image(
+                            bitmap = thumb,
+                            contentDescription = "Page ${itemIndex + 1}",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                        if (item.detecting || item.accepting) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0x66000000)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             }
                         }
-                        Box(
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp)
+                                .padding(2.dp)
+                                .align(Alignment.TopStart)
                         ) {
-                            OutlinedButton(
-                                onClick = { showAddMenu = true },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Filled.Add, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.add_page))
-                            }
-                            DropdownMenu(
-                                expanded = showAddMenu,
-                                onDismissRequest = { showAddMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.system_camera)) },
-                                    onClick = {
-                                        showAddMenu = false
-                                        launchSystemCamera()
+                            Text(
+                                "${itemIndex + 1}",
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { onMove(-1) }, enabled = index > 0) {
+                    Text("Move earlier")
+                }
+                TextButton(onClick = { onMove(1) }, enabled = index < pending.size - 1) {
+                    Text("Move later")
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                if (showResult) {
+                    if (previewImage != null) {
+                        Image(
+                            bitmap = previewImage,
+                            contentDescription = "Enhanced preview",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(8.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    }
+                    OutlinedButton(
+                        onClick = { showResult = false },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(8.dp)
+                    ) {
+                        Text("Adjust crop")
+                    }
+                } else {
+                    CropOverlay(
+                        bitmap = page.sourcePreview,
+                        quad = page.quad,
+                        onQuadChange = onQuadChange,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                    )
+                }
+
+                if (page.detecting) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color(0x99000000))
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
                                     }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.import_images)) },
-                                    onClick = {
-                                        showAddMenu = false
-                                        pickImages.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    }
-                                )
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = Color.White)
+                            Spacer(Modifier.height(12.dp))
+                            Text("Detecting page edges…", color = Color.White)
+                            TextButton(onClick = onCancelDetect) {
+                                Text(stringResource(R.string.cancel), color = Color.White)
                             }
                         }
                     }
                 }
             }
 
-            if (showRename) {
-                RenameDialog(
-                    initialName = state.document?.title.orEmpty(),
-                    onConfirm = {
-                        viewModel.renameDocument(it)
-                        showRename = false
-                    },
-                    onDismiss = { showRename = false }
-                )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (page.detected) {
+                    stringResource(R.string.detected_ok)
+                } else {
+                    stringResource(R.string.detected_none)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EnhancementMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = page.enhancement == mode,
+                        onClick = {
+                            onEnhancement(mode)
+                            showResult = true
+                        },
+                        label = { Text(enhancementLabel(mode)) }
+                    )
+                }
             }
-            if (showDeleteDocument) {
-                ConfirmDialog(
-                    title = stringResource(R.string.delete_document_title),
-                    message = stringResource(R.string.delete_document_message),
-                    confirmLabel = stringResource(R.string.delete),
-                    onConfirm = {
-                        showDeleteDocument = false
-                        viewModel.deleteDocument()
-                    },
-                    onDismiss = { showDeleteDocument = false }
-                )
+            Row(modifier = Modifier.padding(horizontal = 8.dp)) {
+                TextButton(onClick = onReset) { Text(stringResource(R.string.crop_reset)) }
+                TextButton(onClick = onAutoDetect) { Text(stringResource(R.string.crop_auto_detect)) }
             }
-            pageToDelete?.let { page ->
-                ConfirmDialog(
-                    title = stringResource(R.string.delete_page_title),
-                    message = stringResource(R.string.delete_page_message),
-                    confirmLabel = stringResource(R.string.delete),
-                    onConfirm = {
-                        pageToDelete = null
-                        viewModel.deletePage(page.id)
-                    },
-                    onDismiss = { pageToDelete = null }
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { discardTarget = page },
+                    modifier = Modifier.weight(1f),
+                    enabled = !page.accepting
+                ) { Text("Discard") }
+                Button(
+                    onClick = onAccept,
+                    modifier = Modifier.weight(1f),
+                    enabled = !page.accepting && !page.detecting
+                ) {
+                    if (page.accepting) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Confirm page")
+                    }
+                }
             }
         }
     }
+
+    if (confirmClose) {
+        ConfirmDialog(
+            title = "Close review?",
+            message = "Unconfirmed pages will be discarded. Confirmed pages stay in the document.",
+            confirmLabel = "Discard and close",
+            onConfirm = {
+                confirmClose = false
+                onClose()
+            },
+            onDismiss = { confirmClose = false }
+        )
+    }
+    discardTarget?.let { target ->
+        ConfirmDialog(
+            title = "Discard page?",
+            message = "This page will not be added to the document.",
+            confirmLabel = "Discard",
+            onConfirm = {
+                discardTarget = null
+                onDiscard(target.pageId)
+            },
+            onDismiss = { discardTarget = null }
+        )
+    }
 }
+
+// ------------------------------------------------------------- editor bits
 
 @Composable
 private fun EmptyPages(
@@ -460,160 +728,6 @@ private fun PageCard(
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete))
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ReviewPage(
-    review: ReviewState,
-    onQuadChange: (com.cameratopdf.core.model.Quad) -> Unit,
-    onEnhancementSelected: (EnhancementMode) -> Unit,
-    onResetCrop: () -> Unit,
-    onAutoDetect: () -> Unit,
-    onCancelDetect: () -> Unit,
-    onAccept: () -> Unit,
-    onCancel: () -> Unit
-) {
-    val previewImage = remember(review.preview) { review.preview?.asImageBitmap() }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.review_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
-                .fillMaxSize()
-        ) {
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                CropOverlay(
-                    bitmap = review.sourcePreview,
-                    quad = review.quad,
-                    onQuadChange = onQuadChange,
-                    // Extra inset keeps corner handles out of the system
-                    // back-gesture zone at the screen edges.
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                )
-
-                // Live enhanced preview of the corrected page.
-                if (previewImage != null) {
-                    Card(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .width(104.dp)
-                    ) {
-                        Image(
-                            bitmap = previewImage,
-                            contentDescription = "Enhanced preview",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(4.dp),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
-                }
-
-                // Detection overlay: dims the page and offers immediate cancel.
-                if (review.detecting) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(Color(0x99000000))
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color.White)
-                            Spacer(Modifier.height(12.dp))
-                            Text("Detecting page edges…", color = Color.White)
-                            TextButton(onClick = onCancelDetect) {
-                                Text(stringResource(R.string.cancel), color = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (review.detected) {
-                    stringResource(R.string.detected_ok)
-                } else {
-                    stringResource(R.string.detected_none)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                EnhancementMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = review.enhancement == mode,
-                        onClick = { onEnhancementSelected(mode) },
-                        label = { Text(enhancementLabel(mode)) }
-                    )
-                }
-            }
-            Row {
-                TextButton(onClick = onResetCrop) { Text(stringResource(R.string.crop_reset)) }
-                TextButton(onClick = onAutoDetect) { Text(stringResource(R.string.crop_auto_detect)) }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onCancel,
-                    modifier = Modifier.weight(1f),
-                    enabled = !review.accepting
-                ) { Text(stringResource(R.string.cancel)) }
-                Button(
-                    onClick = onAccept,
-                    modifier = Modifier.weight(1f),
-                    enabled = !review.accepting && !review.detecting
-                ) {
-                    if (review.accepting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(stringResource(R.string.accept))
-                    }
                 }
             }
         }

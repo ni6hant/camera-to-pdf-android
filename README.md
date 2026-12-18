@@ -111,10 +111,10 @@ Implemented and verified on this workstation (Windows, PowerShell, Gradle wrappe
 | Capture through the device camera app (`ACTION_IMAGE_CAPTURE`) for OEM-quality photos | Implemented |
 | Multi-image gallery import via Android Photo Picker, EXIF normalization, private staging | Implemented |
 | Multi-strategy document detection (paper-region, neutral-region, edge-line refinement), perspective correction, draggable corners with magnifier loupe, reset, cancellable auto-detect | Implemented |
-| Enhancement presets: Original, Grayscale, Document (adaptive binarization), live mini preview in a single review view | Implemented |
-| Multi-page editor: thumbnails, page count, rotate left/right, reorder (earlier/later), duplicate, delete | Implemented |
+| Enhancement presets: Original, Grayscale, Document (adaptive binarization), shown in-image with an Adjust crop toggle | Implemented |
+| Multi-page import review: page strip with selection and reordering, per-page effects/crop confirmed individually; editor with thumbnails, rotate, reorder, duplicate, delete | Implemented |
 | Local drafts via Room + app-private image files; survives restart; startup orphan cleanup | Implemented |
-| PDF export: multi-page, Fit to image / A4 / Letter, image-quality slider with exact output size, fit-under-target-size slider + KB input, pannable 100% output preview, SAF save | Implemented |
+| PDF export: multi-page, Fit to image / A4 / Letter, image-quality slider with exact output size, fit-under-target-size slider + KB input, page-navigable zoomable output preview with loading fade, SAF save | Implemented |
 | Export progress, cancellation, filename validation, post-write size verification | Implemented |
 | Share/Open exported PDF through content URIs (FileProvider / SAF grant) | Implemented |
 | On-device OCR (ML Kit Latin), per-page text, copy/share | Implemented |
@@ -160,7 +160,7 @@ adb shell am start -n com.cameratopdf/.MainActivity
 
 The debug APK is produced at `app\build\outputs\apk\debug\app-debug.apk`.
 
-### Verified results (2026-12-18)
+### Verified results (2026-12-19)
 
 - `.\gradlew.bat test` - 47 unit tests passed.
 - `.\gradlew.bat assembleDebug` - BUILD SUCCESSFUL.
