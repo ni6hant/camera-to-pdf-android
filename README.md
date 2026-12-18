@@ -110,11 +110,11 @@ Implemented and verified on this workstation (Windows, PowerShell, Gradle wrappe
 |---|---|
 | Capture through the device camera app (`ACTION_IMAGE_CAPTURE`) for OEM-quality photos | Implemented |
 | Multi-image gallery import via Android Photo Picker, EXIF normalization, private staging | Implemented |
-| Automatic document quad detection, perspective correction, draggable manual corners, reset/auto-detect | Implemented |
-| Enhancement presets: Original, Grayscale, Document (adaptive binarization), live preview | Implemented |
+| Multi-strategy document detection (paper-region, neutral-region, edge-line refinement), perspective correction, draggable corners with magnifier loupe, reset, cancellable auto-detect | Implemented |
+| Enhancement presets: Original, Grayscale, Document (adaptive binarization), live mini preview in a single review view | Implemented |
 | Multi-page editor: thumbnails, page count, rotate left/right, reorder (earlier/later), duplicate, delete | Implemented |
 | Local drafts via Room + app-private image files; survives restart; startup orphan cleanup | Implemented |
-| PDF export: multi-page, Fit to image / A4 / Letter, Smaller / Balanced / Higher quality, SAF save | Implemented |
+| PDF export: multi-page, Fit to image / A4 / Letter, image-quality slider with exact output size, fit-under-target-size slider + KB input, pannable 100% output preview, SAF save | Implemented |
 | Export progress, cancellation, filename validation, post-write size verification | Implemented |
 | Share/Open exported PDF through content URIs (FileProvider / SAF grant) | Implemented |
 | On-device OCR (ML Kit Latin), per-page text, copy/share | Implemented |
