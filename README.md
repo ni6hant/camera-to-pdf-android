@@ -108,7 +108,7 @@ Implemented and verified on this workstation (Windows, PowerShell, Gradle wrappe
 
 | Area | Status |
 |---|---|
-| Camera capture (CameraX preview/photo, torch when supported, permission rationale/denial) or handoff to the device camera app for OEM-quality photos | Implemented |
+| Capture through the device camera app (`ACTION_IMAGE_CAPTURE`) for OEM-quality photos | Implemented |
 | Multi-image gallery import via Android Photo Picker, EXIF normalization, private staging | Implemented |
 | Automatic document quad detection, perspective correction, draggable manual corners, reset/auto-detect | Implemented |
 | Enhancement presets: Original, Grayscale, Document (adaptive binarization), live preview | Implemented |
@@ -133,7 +133,7 @@ Implemented and verified on this workstation (Windows, PowerShell, Gradle wrappe
 
 ### Permissions and privacy
 
-- Only `android.permission.CAMERA` is requested, at the moment the camera is first opened.
+- No runtime permissions are requested: capture is delegated to the device camera app, import uses the system Photo Picker, and export uses SAF.
 - No `INTERNET` permission: images, OCR text and PDFs never leave the device.
 - Gallery import uses the system Photo Picker (no storage permission); export uses SAF.
 - Working images live in app-private storage: `filesDir/scans/<documentId>/<pageId>/{source,page,thumb}.jpg`, metadata in a Room database (`camera-to-pdf.db`).
@@ -166,4 +166,4 @@ The debug APK is produced at `app\build\outputs\apk\debug\app-debug.apk`.
 - `.\gradlew.bat assembleDebug` - BUILD SUCCESSFUL.
 - `.\gradlew.bat lint` - BUILD SUCCESSFUL (no errors; version-update/style warnings only).
 - `.\gradlew.bat connectedDebugAndroidTest` - 20/20 tests passed on M2101K6P (Android 16).
-- Manual device smoke test: camera permission/capture, gallery import, detection + manual crop fallback, enhancement preview, page accept, OCR, PDF export to Download, PDF opened and rendered in the system PDF viewer, draft reopened after force-stop/relaunch.
+- Manual device smoke test: system-camera capture, gallery import, detection + manual crop fallback, enhancement preview, page accept, OCR, PDF export to Download, PDF opened and rendered in the system PDF viewer, draft reopened after force-stop/relaunch.

@@ -73,7 +73,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cameratopdf.R
 import com.cameratopdf.core.model.EnhancementMode
 import com.cameratopdf.core.model.Page
-import com.cameratopdf.ui.camera.CameraScreen
 import com.cameratopdf.ui.components.ConfirmDialog
 import com.cameratopdf.ui.components.FileImage
 import com.cameratopdf.ui.components.RenameDialog
@@ -134,13 +133,6 @@ fun EditorScreen(
     }
 
     when {
-        state.cameraOpen -> {
-            CameraScreen(
-                onCaptured = viewModel::onPhotoCaptured,
-                onClose = viewModel::closeCamera,
-                onError = viewModel::onCameraFailed
-            )
-        }
         state.review != null -> {
             val review = state.review!!
             ReviewPage(
@@ -249,7 +241,6 @@ fun EditorScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(24.dp),
-                            onCamera = viewModel::openCamera,
                             onSystemCamera = launchSystemCamera,
                             onImport = {
                                 pickImages.launch(
@@ -298,13 +289,6 @@ fun EditorScreen(
                                 expanded = showAddMenu,
                                 onDismissRequest = { showAddMenu = false }
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.take_photo)) },
-                                    onClick = {
-                                        showAddMenu = false
-                                        viewModel.openCamera()
-                                    }
-                                )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.system_camera)) },
                                     onClick = {
@@ -368,7 +352,6 @@ fun EditorScreen(
 @Composable
 private fun EmptyPages(
     modifier: Modifier = Modifier,
-    onCamera: () -> Unit,
     onSystemCamera: () -> Unit,
     onImport: () -> Unit
 ) {
@@ -390,11 +373,7 @@ private fun EmptyPages(
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onCamera, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.take_photo))
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onSystemCamera, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onSystemCamera, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.system_camera))
         }
         Spacer(Modifier.height(8.dp))

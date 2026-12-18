@@ -13,8 +13,7 @@
     <string name="empty_pages">No pages yet. Add a page with the camera or import images.</string>
     <string name="empty_library">No saved documents yet.</string>
     <string name="import_images">Import images</string>
-    <string name="take_photo">Take photo</string>
-    <string name="system_camera">System camera</string>
+    <string name="system_camera">Take photo with system camera</string>
     <string name="add_page">Add page</string>
     <string name="export_pdf">Export PDF</string>
     <string name="run_ocr">Run OCR</string>
@@ -26,12 +25,6 @@
     <string name="open">Open</string>
     <string name="copy">Copy</string>
     <string name="close">Close</string>
-    <string name="camera_permission_title">Camera permission needed</string>
-    <string name="camera_permission_rationale">The camera is used to capture document pages. Photos stay on this device.</string>
-    <string name="camera_permission_denied">Camera permission was denied. You can still import images from the gallery.</string>
-    <string name="camera_unavailable">Camera is not available on this device.</string>
-    <string name="flash_on">Turn flash on</string>
-    <string name="flash_off">Turn flash off</string>
     <string name="enhancement_original">Original</string>
     <string name="enhancement_grayscale">Grayscale</string>
     <string name="enhancement_document">Document</string>

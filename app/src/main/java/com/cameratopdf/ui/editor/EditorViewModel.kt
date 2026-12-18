@@ -51,7 +51,6 @@ data class EditorUiState(
     val document: Document? = null,
     val pages: List<Page> = emptyList(),
     val loading: Boolean = true,
-    val cameraOpen: Boolean = false,
     val review: ReviewState? = null,
     val importing: Boolean = false,
     val importRemaining: Int = 0,
@@ -71,7 +70,6 @@ class EditorViewModel(
     }
 
     private data class LocalState(
-        val cameraOpen: Boolean = false,
         val review: ReviewState? = null,
         val importing: Boolean = false,
         val importRemaining: Int = 0,
@@ -90,7 +88,6 @@ class EditorViewModel(
                 document = document,
                 pages = pages,
                 loading = false,
-                cameraOpen = localState.cameraOpen,
                 review = localState.review,
                 importing = localState.importing,
                 importRemaining = localState.importRemaining,
@@ -103,22 +100,6 @@ class EditorViewModel(
 
     private val importQueue = ArrayDeque<File>()
     private var previewJob: Job? = null
-
-    // ---------------------------------------------------------------- camera
-
-    fun openCamera() = local.update { it.copy(cameraOpen = true) }
-    fun closeCamera() = local.update { it.copy(cameraOpen = false) }
-
-    fun onPhotoCaptured(file: File) {
-        local.update { it.copy(cameraOpen = false) }
-        importQueue.addLast(file)
-        beginNextReview()
-    }
-
-    fun onCameraFailed() {
-        local.update { it.copy(cameraOpen = false) }
-        emit(MESSAGE_CAPTURE_FAILED)
-    }
 
     // ---------------------------------------------------------------- import
 
@@ -379,7 +360,6 @@ class EditorViewModel(
         private const val THUMB_DIM = 360
 
         const val MESSAGE_IMPORT_FAILED = "Could not read the selected image."
-        const val MESSAGE_CAPTURE_FAILED = "Camera capture failed. Try again."
         const val MESSAGE_NO_DETECTION = "No page edges detected. Adjust the corners manually."
         const val MESSAGE_INVALID_CROP = "The crop area is invalid. Adjust the corners."
         const val MESSAGE_PAGE_ADDED = "Page added to the document."
