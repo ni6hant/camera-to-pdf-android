@@ -1,0 +1,565 @@
+package com.cameratopdf.ui.editor
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cameratopdf.R
+import com.cameratopdf.core.model.EnhancementMode
+import com.cameratopdf.core.model.Page
+import com.cameratopdf.ui.camera.CameraScreen
+import com.cameratopdf.ui.components.ConfirmDialog
+import com.cameratopdf.ui.components.FileImage
+import com.cameratopdf.ui.components.RenameDialog
+import com.cameratopdf.ui.components.CropOverlay
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorScreen(
+    viewModel: EditorViewModel,
+    onBack: () -> Unit,
+    onExport: (String) -> Unit,
+    onOcr: (String) -> Unit
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
+    }
+    LaunchedEffect(state.deleted) {
+        if (state.deleted) onBack()
+    }
+
+    val pickImages = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25)
+    ) { uris ->
+        if (uris.isNotEmpty()) viewModel.onImagesPicked(uris)
+    }
+
+    when {
+        state.cameraOpen -> {
+            CameraScreen(
+                onCaptured = viewModel::onPhotoCaptured,
+                onClose = viewModel::closeCamera,
+                onError = viewModel::onCameraFailed
+            )
+        }
+        state.review != null -> {
+            val review = state.review!!
+            ReviewPage(
+                review = review,
+                onQuadChange = viewModel::onQuadChange,
+                onEnhancementSelected = viewModel::onEnhancementSelected,
+                onResetCrop = viewModel::onResetCrop,
+                onAutoDetect = viewModel::onAutoDetect,
+                onAccept = viewModel::onAcceptReview,
+                onCancel = viewModel::onCancelReview
+            )
+        }
+        else -> {
+            var showRename by remember { mutableStateOf(false) }
+            var showDeleteDocument by remember { mutableStateOf(false) }
+            var pageToDelete by remember { mutableStateOf<Page?>(null) }
+            var showAddMenu by remember { mutableStateOf(false) }
+            var showDocMenu by remember { mutableStateOf(false) }
+
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = state.document?.title ?: stringResource(R.string.editor_title),
+                                maxLines = 1
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = { onOcr(viewModel.documentId) },
+                                enabled = state.pages.isNotEmpty()
+                            ) {
+                                Icon(Icons.Filled.List, contentDescription = stringResource(R.string.ocr_title))
+                            }
+                            IconButton(onClick = { showRename = true }) {
+                                Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.rename))
+                            }
+                            Box {
+                                IconButton(onClick = { showDocMenu = true }) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_actions))
+                                }
+                                DropdownMenu(expanded = showDocMenu, onDismissRequest = { showDocMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.export_pdf)) },
+                                        enabled = state.pages.isNotEmpty(),
+                                        onClick = {
+                                            showDocMenu = false
+                                            onExport(viewModel.documentId)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.delete)) },
+                                        onClick = {
+                                            showDocMenu = false
+                                            showDeleteDocument = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    )
+                },
+                bottomBar = {
+                    if (state.pages.isNotEmpty()) {
+                        Surface(tonalElevation = 3.dp) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = pluralStringResource(R.plurals.page_count, state.pages.size, state.pages.size),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = { onOcr(viewModel.documentId) }
+                                ) { Text(stringResource(R.string.run_ocr)) }
+                                Spacer(Modifier.width(8.dp))
+                                Button(onClick = { onExport(viewModel.documentId) }) {
+                                    Text(stringResource(R.string.export_pdf))
+                                }
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .padding(innerPadding)
+                        .fillMaxSize()
+                ) {
+                    if (state.importing) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    if (state.pages.isEmpty()) {
+                        EmptyPages(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            onCamera = viewModel::openCamera,
+                            onImport = {
+                                pickImages.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        )
+                    } else {
+                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(state.pages.size, key = { state.pages[it].id }) { index ->
+                                val page = state.pages[index]
+                                PageCard(
+                                    page = page,
+                                    index = index,
+                                    canMoveEarlier = index > 0,
+                                    canMoveLater = index < state.pages.size - 1,
+                                    onRotateLeft = { viewModel.rotatePage(page.id, -90) },
+                                    onRotateRight = { viewModel.rotatePage(page.id, 90) },
+                                    onMoveEarlier = { viewModel.movePage(page.id, -1) },
+                                    onMoveLater = { viewModel.movePage(page.id, 1) },
+                                    onDuplicate = { viewModel.duplicatePage(page.id) },
+                                    onDelete = { pageToDelete = page }
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.openCamera() },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(stringResource(R.string.take_photo)) }
+                            OutlinedButton(
+                                onClick = {
+                                    pickImages.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(stringResource(R.string.import_images)) }
+                        }
+                    }
+                }
+            }
+
+            if (showRename) {
+                RenameDialog(
+                    initialName = state.document?.title.orEmpty(),
+                    onConfirm = {
+                        viewModel.renameDocument(it)
+                        showRename = false
+                    },
+                    onDismiss = { showRename = false }
+                )
+            }
+            if (showDeleteDocument) {
+                ConfirmDialog(
+                    title = stringResource(R.string.delete_document_title),
+                    message = stringResource(R.string.delete_document_message),
+                    confirmLabel = stringResource(R.string.delete),
+                    onConfirm = {
+                        showDeleteDocument = false
+                        viewModel.deleteDocument()
+                    },
+                    onDismiss = { showDeleteDocument = false }
+                )
+            }
+            pageToDelete?.let { page ->
+                ConfirmDialog(
+                    title = stringResource(R.string.delete_page_title),
+                    message = stringResource(R.string.delete_page_message),
+                    confirmLabel = stringResource(R.string.delete),
+                    onConfirm = {
+                        pageToDelete = null
+                        viewModel.deletePage(page.id)
+                    },
+                    onDismiss = { pageToDelete = null }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyPages(
+    modifier: Modifier = Modifier,
+    onCamera: () -> Unit,
+    onImport: () -> Unit
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            Icons.Filled.List,
+            contentDescription = null,
+            modifier = Modifier.size(56.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.empty_pages),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onCamera, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.take_photo))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.import_images))
+        }
+    }
+}
+
+@Composable
+private fun PageCard(
+    page: Page,
+    index: Int,
+    canMoveEarlier: Boolean,
+    canMoveLater: Boolean,
+    onRotateLeft: () -> Unit,
+    onRotateRight: () -> Unit,
+    onMoveEarlier: () -> Unit,
+    onMoveLater: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Card {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(190.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                FileImage(
+                    path = page.thumbnailPath,
+                    contentDescription = "Page ${index + 1}",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp),
+                    rotationDegrees = page.rotationDegrees,
+                    maxDimension = 480
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(6.dp)
+                        .align(Alignment.TopStart)
+                ) {
+                    Text(
+                        text = "${index + 1}",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_actions))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.rotate_left)) }, onClick = { menuOpen = false; onRotateLeft() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.rotate_right)) }, onClick = { menuOpen = false; onRotateRight() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.move_left)) }, enabled = canMoveEarlier, onClick = { menuOpen = false; onMoveEarlier() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.move_right)) }, enabled = canMoveLater, onClick = { menuOpen = false; onMoveLater() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.duplicate_page)) }, onClick = { menuOpen = false; onDuplicate() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = { menuOpen = false; onDelete() })
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onRotateLeft) {
+                    Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.rotate_left))
+                }
+                IconButton(onClick = onRotateRight) {
+                    Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.rotate_right))
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReviewPage(
+    review: ReviewState,
+    onQuadChange: (com.cameratopdf.core.model.Quad) -> Unit,
+    onEnhancementSelected: (EnhancementMode) -> Unit,
+    onResetCrop: () -> Unit,
+    onAutoDetect: () -> Unit,
+    onAccept: () -> Unit,
+    onCancel: () -> Unit
+) {
+    var showPreviewTab by remember { mutableStateOf(false) }
+    val previewImage = remember(review.preview) { review.preview?.asImageBitmap() }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.review_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onCancel) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp)
+                .fillMaxSize()
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !showPreviewTab, onClick = { showPreviewTab = false }, label = { Text("Crop") })
+                FilterChip(selected = showPreviewTab, onClick = { showPreviewTab = true }, label = { Text("Preview") })
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                if (showPreviewTab) {
+                    if (previewImage != null) {
+                        Image(
+                            bitmap = previewImage,
+                            contentDescription = "Enhanced preview",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(8.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    }
+                } else {
+                    CropOverlay(
+                        bitmap = review.sourcePreview,
+                        quad = review.quad,
+                        onQuadChange = onQuadChange,
+                        // Extra inset keeps corner handles out of the system
+                        // back-gesture zone at the screen edges.
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                    )
+                }
+                if (review.previewing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (review.detected) {
+                    stringResource(R.string.detected_ok)
+                } else {
+                    stringResource(R.string.detected_none)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EnhancementMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = review.enhancement == mode,
+                        onClick = { onEnhancementSelected(mode) },
+                        label = { Text(enhancementLabel(mode)) }
+                    )
+                }
+            }
+            Row {
+                TextButton(onClick = onResetCrop) { Text(stringResource(R.string.crop_reset)) }
+                TextButton(onClick = onAutoDetect) { Text(stringResource(R.string.crop_auto_detect)) }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f),
+                    enabled = !review.accepting
+                ) { Text(stringResource(R.string.cancel)) }
+                Button(
+                    onClick = onAccept,
+                    modifier = Modifier.weight(1f),
+                    enabled = !review.accepting
+                ) {
+                    if (review.accepting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text(stringResource(R.string.accept))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun enhancementLabel(mode: EnhancementMode): String = when (mode) {
+    EnhancementMode.ORIGINAL -> stringResource(R.string.enhancement_original)
+    EnhancementMode.GRAYSCALE -> stringResource(R.string.enhancement_grayscale)
+    EnhancementMode.DOCUMENT -> stringResource(R.string.enhancement_document)
+}
