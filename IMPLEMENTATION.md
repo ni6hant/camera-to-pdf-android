@@ -175,3 +175,23 @@ The sequence follows technical dependencies: establish a reproducible Windows bu
 - [ ] Error/privacy/accessibility checks completed.
 - [ ] Git repository remains local, with no remote and no uploaded history.
 - [ ] `.agent/STATE.md` reflects actual verified status.
+
+---
+
+## 7. Execution report (2026-12-18)
+
+All phases were executed on the Windows/OpenCode workstation with the Gradle wrapper:
+
+| Phase | Status | Notes |
+|---|---|---|
+| 0 - Discovery | Done | Empty Git repository (no commits), no Gradle project; SDK `C:\Android` (platforms 34/35/36), JDK 21, Gradle 8.10.2/8.11.1, device M2101K6P on Android 16. |
+| 1 - Foundation/navigation | Done | Compose + Material 3 shell, navigation, theme, error models. |
+| 2 - Capture/import | Done | CameraX preview/capture/torch, permission rationale, Photo Picker multi-import, EXIF normalization, private staging. |
+| 3 - Scan processing | Done | Detection, perspective warp, draggable corners, reset/auto-detect, three enhancement presets with preview. |
+| 4 - Editor/persistence | Done | Room schema with page ordering, thumbnails, rotate/reorder/duplicate/delete, restart persistence, orphan cleanup. |
+| 5 - PDF/compression | Done | Fit/A4/Letter, three quality presets, SAF save, progress/cancel, post-write verification, open/share via content URIs. |
+| 6 - OCR | Partially done | ML Kit on-device extraction/copy/share implemented; searchable PDF layer deferred (ADR-008). |
+| 7 - Polish | Done | Empty/error states, background processing, accessibility labels, privacy review, no network permission. |
+| 8 - Verification | Done | Unit, instrumentation and UI tests pass; device smoke tests performed; documentation updated. |
+
+Verified commands: `.\gradlew.bat test` (47 passed), `.\gradlew.bat assembleDebug`, `.\gradlew.bat lint`, `.\gradlew.bat connectedDebugAndroidTest` (20/20 on device).

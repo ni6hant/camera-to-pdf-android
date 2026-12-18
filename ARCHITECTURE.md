@@ -212,3 +212,37 @@ The app is single-device and local-first; “scalability” primarily means page
 - OpenCV Android documentation: https://docs.opencv.org/
 
 Validate current documentation/version compatibility at implementation time.
+
+---
+
+## 13. Implementation notes (as built, 2026-12-18)
+
+### ADR-007: Pure-Kotlin image processing instead of OpenCV
+
+The environment provides no cached OpenCV Android artifact and native ABI packaging is a documented risk (section 11). The image pipeline is therefore implemented in Kotlin behind the `DocumentImageProcessor` interface:
+
+- `DocumentDetector` - box blur, Sobel gradients, robust thresholding, extreme-point corner extraction, quad validation and edge-support + region-contrast confidence.
+- `PerspectiveWarper` - homography solved by Gaussian elimination and bilinear inverse mapping.
+- `Enhancer` - grayscale and integral-image adaptive binarization for Document mode.
+
+The interface remains the seam required by ADR-002; an OpenCV adapter can replace the default without changing UI or domain code. Geometry, detection and enhancement are covered by JVM unit tests.
+
+### ADR-008: Searchable PDF deferred
+
+SRS FR-052 is a SHOULD. Android `PdfDocument` exposes no dependable API for an invisible, correctly positioned text layer, and verifying alignment in at least two independent viewers was not possible here. Per the specification, OCR text extraction/review/copy/share is shipped and searchable PDF is explicitly not claimed.
+
+### Actual stack versions
+
+| Component | Version |
+|---|---|
+| Kotlin | 2.0.21 |
+| Android Gradle Plugin | 8.10.1 |
+| Gradle | 8.11.1 (wrapper entry point `gradlew.bat`) |
+| compileSdk / targetSdk | 36 / 36 |
+| minSdk | 26 |
+| Jetpack Compose BOM | 2025.05.00 (Material 3) |
+| Navigation Compose | 2.9.0 |
+| Room | 2.7.1 (KSP 2.0.21-1.0.28) |
+| CameraX | 1.4.1 |
+| ML Kit text recognition | 16.0.1 (bundled Latin model, on-device) |
+| JDK | 21 (Temurin 21.0.10+7) |

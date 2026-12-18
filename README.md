@@ -100,4 +100,70 @@ An Android device is already connected and ADB authorisation is granted:
 
 ## Status
 
-Documentation package generated; application implementation has **not started**. See `.agent/STATE.md`.
+Implemented and verified. See "12. Implementation status" below and `.agent/STATE.md` for environment state.
+
+## 12. Implementation status
+
+Implemented and verified on this workstation (Windows, PowerShell, Gradle wrapper):
+
+| Area | Status |
+|---|---|
+| Camera capture (CameraX preview/photo, torch when supported, permission rationale/denial) | Implemented |
+| Multi-image gallery import via Android Photo Picker, EXIF normalization, private staging | Implemented |
+| Automatic document quad detection, perspective correction, draggable manual corners, reset/auto-detect | Implemented |
+| Enhancement presets: Original, Grayscale, Document (adaptive binarization), live preview | Implemented |
+| Multi-page editor: thumbnails, page count, rotate left/right, reorder (earlier/later), duplicate, delete | Implemented |
+| Local drafts via Room + app-private image files; survives restart; startup orphan cleanup | Implemented |
+| PDF export: multi-page, Fit to image / A4 / Letter, Smaller / Balanced / Higher quality, SAF save | Implemented |
+| Export progress, cancellation, filename validation, post-write size verification | Implemented |
+| Share/Open exported PDF through content URIs (FileProvider / SAF grant) | Implemented |
+| On-device OCR (ML Kit Latin), per-page text, copy/share | Implemented |
+| Searchable PDF text layer | **Not implemented** (see limitations) |
+| Local library: list, rename, reopen, export, delete documents | Implemented |
+| Unit + instrumentation + Compose UI tests | Implemented, all passing |
+
+### Known limitations
+
+- **Searchable PDF** is not implemented. Android `PdfDocument` offers no reliable API for an invisible, correctly positioned text layer, and such a layer could not be verified across independent PDF viewers in this environment. OCR text extraction, review, copy and share are provided instead; image-only PDF export always remains available (SRS FR-052/FR-053).
+- OCR supports Latin script only (the bundled ML Kit Latin model). Handwriting and other scripts are not guaranteed.
+- Page reordering uses explicit "move earlier/later" actions rather than drag-and-drop.
+- Crop handles near the screen edge can conflict with Android gesture navigation; the crop canvas is inset to reduce this.
+- Open/Share actions require a compatible viewer or share target on the device.
+- No document signing, sync, cloud OCR, analytics or backup (`allowBackup=false`).
+
+### Permissions and privacy
+
+- Only `android.permission.CAMERA` is requested, at the moment the camera is first opened.
+- No `INTERNET` permission: images, OCR text and PDFs never leave the device.
+- Gallery import uses the system Photo Picker (no storage permission); export uses SAF.
+- Working images live in app-private storage: `filesDir/scans/<documentId>/<pageId>/{source,page,thumb}.jpg`, metadata in a Room database (`camera-to-pdf.db`).
+
+### Build prerequisites
+
+- Windows 10/11 with PowerShell (the verified environment: Redmi Note 10 Pro / Xiaomi M2101K6P on Android 16, API 36).
+- JDK 21 (verified: Eclipse Temurin 21.0.10+7).
+- Android SDK with platform 36 and build-tools (verified: `C:\Android`).
+- Gradle wrapper `gradlew.bat` (uses a local Gradle 8.11.1 distribution; 8.10.2 fallback).
+
+### Windows build, test and install
+
+```powershell
+# from the repository root
+.\gradlew.bat assembleDebug
+.\gradlew.bat test
+.\gradlew.bat lint
+.\gradlew.bat connectedDebugAndroidTest   # requires a connected device
+
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb shell am start -n com.cameratopdf/.MainActivity
+```
+
+The debug APK is produced at `app\build\outputs\apk\debug\app-debug.apk`.
+
+### Verified results (2026-12-18)
+
+- `.\gradlew.bat test` - 47 unit tests passed.
+- `.\gradlew.bat assembleDebug` - BUILD SUCCESSFUL.
+- `.\gradlew.bat lint` - BUILD SUCCESSFUL (no errors; version-update/style warnings only).
+- `.\gradlew.bat connectedDebugAndroidTest` - 20/20 tests passed on M2101K6P (Android 16).
+- Manual device smoke test: camera permission/capture, gallery import, detection + manual crop fallback, enhancement preview, page accept, OCR, PDF export to Download, PDF opened and rendered in the system PDF viewer, draft reopened after force-stop/relaunch.
