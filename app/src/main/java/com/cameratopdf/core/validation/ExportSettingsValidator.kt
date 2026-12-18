@@ -1,8 +1,8 @@
 package com.cameratopdf.core.validation
 
 import com.cameratopdf.core.model.ExportSettings
+import com.cameratopdf.core.model.ImageQuality
 import com.cameratopdf.core.model.PageSizeOption
-import com.cameratopdf.core.model.QualityPreset
 
 /** Cross-field validation for export settings. */
 object ExportSettingsValidator {
@@ -13,7 +13,12 @@ object ExportSettingsValidator {
     fun validate(settings: ExportSettings): List<String> {
         val errors = mutableListOf<String>()
         if (settings.pageSize !in PageSizeOption.entries) errors += "Unsupported page size."
-        if (settings.quality !in QualityPreset.entries) errors += "Unsupported quality preset."
+        val quality = settings.quality
+        if (quality.jpegQuality !in ImageQuality.MIN_SLIDER..ImageQuality.MAX_SLIDER) {
+            errors += "Image quality is out of range."
+        }
+        if (quality.targetDpi !in 50..400) errors += "Render resolution is out of range."
+        if (quality.maxDimensionPx !in 256..4096) errors += "Image dimension is out of range."
         if (settings.marginPt !in MIN_MARGIN_PT..MAX_MARGIN_PT) errors += "Margin is out of range."
         if (!FilenameValidator.isValid(settings.fileName)) errors += "The file name is invalid."
         return errors

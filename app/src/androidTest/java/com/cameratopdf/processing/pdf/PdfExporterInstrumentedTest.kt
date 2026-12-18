@@ -11,7 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cameratopdf.core.model.ExportSettings
 import com.cameratopdf.core.model.PageSizeOption
-import com.cameratopdf.core.model.QualityPreset
+import com.cameratopdf.core.model.ImageQuality
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -110,7 +110,7 @@ class PdfExporterInstrumentedTest {
             PdfExporter().export(
                 output = stream,
                 pages = pages,
-                settings = ExportSettings(pageSize = PageSizeOption.FIT_IMAGE, quality = QualityPreset.BALANCED),
+                settings = ExportSettings(pageSize = PageSizeOption.FIT_IMAGE, quality = ImageQuality.fromSlider(70)),
                 onProgress = { lastProgress = it }
             )
         }
@@ -155,9 +155,9 @@ class PdfExporterInstrumentedTest {
     @Test
     fun qualityPresetsProduceOrderedSizes() {
         val page = writePage("noisy", 2000, 1600, Color.LTGRAY, noisy = true)
-        val smaller = exportTo(File(dir, "q-smaller.pdf"), listOf(page), ExportSettings(quality = QualityPreset.SMALLER))
-        val balanced = exportTo(File(dir, "q-balanced.pdf"), listOf(page), ExportSettings(quality = QualityPreset.BALANCED))
-        val higher = exportTo(File(dir, "q-higher.pdf"), listOf(page), ExportSettings(quality = QualityPreset.HIGHER))
+        val smaller = exportTo(File(dir, "q-smaller.pdf"), listOf(page), ExportSettings(quality = ImageQuality.fromSlider(40)))
+        val balanced = exportTo(File(dir, "q-balanced.pdf"), listOf(page), ExportSettings(quality = ImageQuality.fromSlider(70)))
+        val higher = exportTo(File(dir, "q-higher.pdf"), listOf(page), ExportSettings(quality = ImageQuality.fromSlider(92)))
         assertTrue("smaller ($smaller) < balanced ($balanced)", smaller < balanced)
         assertTrue("balanced ($balanced) < higher ($higher)", balanced < higher)
     }

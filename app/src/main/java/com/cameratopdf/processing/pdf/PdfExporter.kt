@@ -6,7 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import com.cameratopdf.core.model.ExportSettings
-import com.cameratopdf.core.model.QualityPreset
+import com.cameratopdf.core.model.ImageQuality
 import com.cameratopdf.processing.Bitmaps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -104,7 +104,7 @@ class PdfExporter {
         source: Bitmap,
         targetWidthPt: Float,
         targetHeightPt: Float,
-        quality: QualityPreset
+        quality: ImageQuality
     ): Bitmap {
         val aspect = source.width.toFloat() / source.height
         var targetW = targetWidthPt * quality.targetDpi / 72f
@@ -124,5 +124,33 @@ class PdfExporter {
         val bytes = jpeg.toByteArray()
         return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             ?: error("JPEG round-trip failed")
+    }
+
+    /**
+     * Renders a single page exactly as it would be embedded in the PDF
+     * (resolution, rotation and JPEG compression included) for the 100%
+     * preview. The caller owns the returned bitmap.
+     */
+    fun renderPagePreview(page: PdfPageInput, settings: ExportSettings): Bitmap? {
+        val file = File(page.imagePath)
+        if (!file.exists()) return null
+        val decoded = Bitmaps.decodeFile(file, settings.quality.maxDimensionPx) ?: return null
+        var bitmap = decoded
+        try {
+            if (page.rotationDegrees % 360 != 0) {
+                bitmap = Bitmaps.rotate(bitmap, page.rotationDegrees)
+            }
+            val spec = PdfPageLayout.spec(
+                settings.pageSize,
+                bitmap.width,
+                bitmap.height,
+                rotationDegrees = 0,
+                marginPt = settings.marginPt
+            )
+            return scaleToFit(bitmap, spec.imageWidthPt, spec.imageHeightPt, settings.quality)
+        } finally {
+            if (bitmap != decoded) bitmap.recycle()
+            decoded.recycle()
+        }
     }
 }

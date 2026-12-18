@@ -1,6 +1,7 @@
 package com.cameratopdf.ui.export
 
 import android.content.ContentResolver
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.SavedStateHandle
@@ -8,23 +9,27 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cameratopdf.core.model.Document
 import com.cameratopdf.core.model.ExportSettings
+import com.cameratopdf.core.model.ImageQuality
 import com.cameratopdf.core.model.Page
 import com.cameratopdf.core.model.PageSizeOption
-import com.cameratopdf.core.model.QualityPreset
 import com.cameratopdf.core.validation.FilenameValidator
+import com.cameratopdf.core.validation.QualityFitter
 import com.cameratopdf.data.repository.DocumentRepository
+import com.cameratopdf.processing.pdf.CountingOutputStream
 import com.cameratopdf.processing.pdf.PdfExporter
 import com.cameratopdf.processing.pdf.PdfPageInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,6 +38,14 @@ sealed interface ExportUiState {
     data class Exporting(val progress: Float) : ExportUiState
     data class Success(val uri: Uri, val fileName: String, val sizeBytes: Long) : ExportUiState
     data class Failed(val message: String) : ExportUiState
+}
+
+/** Exact output size of the current settings, measured with the real encoder. */
+sealed interface SizeEstimate {
+    data object Idle : SizeEstimate
+    data object Calculating : SizeEstimate
+    data class Known(val bytes: Long) : SizeEstimate
+    data object Unavailable : SizeEstimate
 }
 
 class ExportViewModel(
@@ -53,9 +66,25 @@ class ExportViewModel(
     private val _settings = MutableStateFlow(ExportSettings())
     val settings: StateFlow<ExportSettings> = _settings
 
+    private val _sizeEstimate = MutableStateFlow<SizeEstimate>(SizeEstimate.Idle)
+    val sizeEstimate: StateFlow<SizeEstimate> = _sizeEstimate
+
+    /** Target maximum size in KB, or null when not fitting. */
+    private val _targetSizeKb = MutableStateFlow<Int?>(null)
+    val targetSizeKb: StateFlow<Int?> = _targetSizeKb
+
+    private val _fitting = MutableStateFlow(false)
+    val fitting: StateFlow<Boolean> = _fitting
+
+    private val _preview = MutableStateFlow<Bitmap?>(null)
+    val preview: StateFlow<Bitmap?> = _preview
+
     private val _exportState = MutableStateFlow<ExportUiState>(ExportUiState.Idle)
     val exportState: StateFlow<ExportUiState> = _exportState
 
+    private var measureJob: Job? = null
+    private var fitJob: Job? = null
+    private var previewJob: Job? = null
     private var exportJob: Job? = null
 
     init {
@@ -64,13 +93,125 @@ class ExportViewModel(
                 _settings.update { it.copy(fileName = FilenameValidator.sanitize(doc.title)) }
             }
         }
+        viewModelScope.launch {
+            pages.collect { list ->
+                if (list.isNotEmpty()) {
+                    scheduleMeasurement()
+                    schedulePreview()
+                }
+            }
+        }
     }
 
-    fun setPageSize(option: PageSizeOption) = _settings.update { it.copy(pageSize = option) }
+    fun setPageSize(option: PageSizeOption) {
+        _settings.update { it.copy(pageSize = option) }
+        scheduleMeasurement()
+        schedulePreview()
+    }
 
-    fun setQuality(preset: QualityPreset) = _settings.update { it.copy(quality = preset) }
+    fun setQualitySlider(value: Int) {
+        _settings.update { it.copy(quality = ImageQuality.fromSlider(value)) }
+        scheduleMeasurement()
+        schedulePreview()
+    }
 
-    fun setFileName(name: String) = _settings.update { it.copy(fileName = name) }
+    fun setFileName(name: String) {
+        _settings.update { it.copy(fileName = name) }
+    }
+
+    // ------------------------------------------------------------ target fit
+
+    fun setTargetSizeKb(kb: Int?) {
+        _targetSizeKb.value = kb
+        fitJob?.cancel()
+        if (kb == null) {
+            _fitting.value = false
+            return
+        }
+        fitJob = viewModelScope.launch {
+            delay(450)
+            _fitting.value = true
+            try {
+                val pageList = repository.getPages(documentId)
+                if (pageList.isEmpty()) return@launch
+                val inputs = pageList.map { PdfPageInput(it.processedPath, it.rotationDegrees) }
+                val target = kb * 1024L
+                val pageSize = _settings.value.pageSize
+                val best = QualityFitter.fit(target, maxIterations = 5) { quality ->
+                    val candidate = ExportSettings(
+                        pageSize = pageSize,
+                        quality = ImageQuality.fromSlider(quality),
+                        fileName = _settings.value.fileName
+                    )
+                    measurePdfSize(inputs, candidate)
+                }
+                _settings.update { it.copy(quality = ImageQuality.fromSlider(best)) }
+                scheduleMeasurement()
+                schedulePreview()
+            } finally {
+                _fitting.value = false
+            }
+        }
+    }
+
+    // ----------------------------------------------------------- measurement
+
+    private fun scheduleMeasurement() {
+        measureJob?.cancel()
+        measureJob = viewModelScope.launch {
+            delay(350)
+            val pageList = repository.getPages(documentId)
+            if (pageList.isEmpty()) {
+                _sizeEstimate.value = SizeEstimate.Idle
+                return@launch
+            }
+            _sizeEstimate.value = SizeEstimate.Calculating
+            val snapshot = _settings.value
+            val size = runCatching {
+                measurePdfSize(
+                    pageList.map { PdfPageInput(it.processedPath, it.rotationDegrees) },
+                    snapshot
+                )
+            }.getOrNull()
+            _sizeEstimate.value = if (size != null && size > 0) {
+                SizeEstimate.Known(size)
+            } else {
+                SizeEstimate.Unavailable
+            }
+        }
+    }
+
+    /** Runs the real exporter into a counting stream (exact byte size). */
+    private suspend fun measurePdfSize(
+        inputs: List<PdfPageInput>,
+        settings: ExportSettings
+    ): Long = withContext(Dispatchers.IO) {
+        val counter = CountingOutputStream()
+        exporter.export(counter, inputs, settings)
+        counter.bytesWritten
+    }
+
+    // -------------------------------------------------------------- preview
+
+    private fun schedulePreview() {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            delay(300)
+            val first = repository.getPages(documentId).firstOrNull() ?: return@launch
+            val snapshot = _settings.value
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    exporter.renderPagePreview(
+                        PdfPageInput(first.processedPath, first.rotationDegrees),
+                        snapshot
+                    )
+                }.getOrNull()
+            }
+            if (bitmap != null && isActive) _preview.value = bitmap
+        }
+    }
+
+    // --------------------------------------------------------------- export
 
     fun export(uri: Uri) {
         if (_exportState.value is ExportUiState.Exporting) return

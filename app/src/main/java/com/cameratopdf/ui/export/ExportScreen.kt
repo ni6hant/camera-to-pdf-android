@@ -2,8 +2,11 @@ package com.cameratopdf.ui.export
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,12 +14,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -26,25 +32,41 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cameratopdf.R
 import com.cameratopdf.core.model.PageSizeOption
-import com.cameratopdf.core.model.QualityPreset
 import com.cameratopdf.core.validation.ExportSettingsValidator
 import com.cameratopdf.core.validation.FilenameValidator
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,13 +75,27 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
     val pages by viewModel.pages.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val exportState by viewModel.exportState.collectAsStateWithLifecycle()
+    val sizeEstimate by viewModel.sizeEstimate.collectAsStateWithLifecycle()
+    val targetSizeKb by viewModel.targetSizeKb.collectAsStateWithLifecycle()
+    val fitting by viewModel.fitting.collectAsStateWithLifecycle()
+    val preview by viewModel.preview.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
 
     val createPdf = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         if (uri != null) viewModel.export(uri)
+    }
+
+    var targetField by remember { mutableStateOf(TextFieldValue("")) }
+    LaunchedEffect(targetSizeKb) {
+        targetField = TextFieldValue(targetSizeKb?.toString().orEmpty())
+    }
+    fun applyTargetField() {
+        val value = targetField.text.toIntOrNull()?.coerceIn(MIN_TARGET_KB, MAX_TARGET_KB)
+        viewModel.setTargetSizeKb(value)
     }
 
     val filenameValid = FilenameValidator.isValid(settings.fileName)
@@ -93,7 +129,7 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
             Text("Page size", style = MaterialTheme.typography.titleSmall)
             Row(
@@ -118,29 +154,112 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
 
-            Text("Quality", style = MaterialTheme.typography.titleSmall)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = settings.quality == QualityPreset.SMALLER,
-                    onClick = { viewModel.setQuality(QualityPreset.SMALLER) },
-                    label = { Text(stringResource(R.string.quality_smaller)) }
+            Text(
+                "Image quality: ${settings.quality.jpegQuality}%",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Slider(
+                value = settings.quality.sliderValue.toFloat(),
+                onValueChange = { viewModel.setQualitySlider(it.roundToInt()) },
+                valueRange = 10f..100f,
+                steps = 89,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = when (val estimate = sizeEstimate) {
+                    is SizeEstimate.Known -> "Exact PDF size: ${formatSize(estimate.bytes)}"
+                    SizeEstimate.Calculating -> "Calculating exact size…"
+                    SizeEstimate.Unavailable -> "Size could not be calculated."
+                    SizeEstimate.Idle -> " "
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(16.dp))
+
+            Text("Fit under target size", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Slider(
+                    value = (targetSizeKb ?: DEFAULT_TARGET_KB).toFloat(),
+                    onValueChange = { viewModel.setTargetSizeKb(it.roundToInt()) },
+                    valueRange = MIN_TARGET_KB.toFloat()..MAX_TARGET_KB.toFloat(),
+                    modifier = Modifier.weight(1f)
                 )
-                FilterChip(
-                    selected = settings.quality == QualityPreset.BALANCED,
-                    onClick = { viewModel.setQuality(QualityPreset.BALANCED) },
-                    label = { Text(stringResource(R.string.quality_balanced)) }
-                )
-                FilterChip(
-                    selected = settings.quality == QualityPreset.HIGHER,
-                    onClick = { viewModel.setQuality(QualityPreset.HIGHER) },
-                    label = { Text(stringResource(R.string.quality_higher)) }
+                OutlinedTextField(
+                    value = targetField,
+                    onValueChange = { value ->
+                        val digits = value.text.filter { it.isDigit() }.take(5)
+                        targetField = TextFieldValue(digits, selection = TextRange(digits.length))
+                    },
+                    label = { Text("KB") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { applyTargetField() }),
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .size(width = 104.dp, height = 64.dp)
+                        .onFocusChanged { focusState ->
+                            if (focusState.isFocused) {
+                                targetField = targetField.copy(
+                                    selection = TextRange(0, targetField.text.length)
+                                )
+                            } else {
+                                applyTargetField()
+                            }
+                        }
                 )
             }
+            if (targetSizeKb != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (fitting) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.size(8.dp))
+                        Text("Adjusting quality to fit…", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text(
+                            "Quality adjusted to fit under ${targetSizeKb} KB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { viewModel.setTargetSizeKb(null) }) { Text("Clear") }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            Text("Output preview (100%)", style = MaterialTheme.typography.titleSmall)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                val current = preview
+                if (current != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .horizontalScroll(rememberScrollState())
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Image(
+                            bitmap = remember(current) { current.asImageBitmap() },
+                            contentDescription = "PDF page preview at 100% zoom",
+                            modifier = Modifier.size(
+                                width = with(density) { current.width.toFloat().toDp() },
+                                height = with(density) { current.height.toFloat().toDp() }
+                            ),
+                            contentScale = ContentScale.None
+                        )
+                    }
+                } else {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                }
+            }
             Text(
-                text = "Max long edge ${settings.quality.maxDimensionPx}px, JPEG ${settings.quality.jpegQuality}%",
+                "Shown at 100% of the exported image - swipe inside to pan.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -159,7 +278,7 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
             Button(
                 onClick = {
@@ -182,7 +301,7 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "${stringResource(R.string.export_progress)} ${(state.progress * 100).toInt()}%",
                             modifier = Modifier.weight(1f)
@@ -243,8 +362,12 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
     }
 }
 
+private const val MIN_TARGET_KB = 50
+private const val MAX_TARGET_KB = 10240
+private const val DEFAULT_TARGET_KB = 500
+
 private fun formatSize(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024 * 1024 -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
     bytes >= 1024 -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
     else -> "$bytes B"
 }
