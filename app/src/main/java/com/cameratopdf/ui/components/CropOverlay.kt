@@ -124,14 +124,21 @@ fun CropOverlay(
             val corner = Offset(offsetX + cornerBitmap.x * scale, offsetY + cornerBitmap.y * scale)
             val radius = 56.dp.toPx()
             val gap = 28.dp.toPx()
-            // Prefer above the corner; flip below when there is no room so the
-            // loupe is never hidden under the finger.
+            // Prefer above the corner; when there is no room (top corners),
+            // place the loupe beside the corner instead of under the finger.
             val showAbove = corner.y - radius - gap >= 0f
-            val desiredY = if (showAbove) corner.y - radius - gap else corner.y + radius + gap
-            val center = Offset(
-                corner.x.coerceIn(radius, size.width - radius),
-                desiredY.coerceIn(radius, size.height - radius)
-            )
+            val centerX: Float
+            val centerY: Float
+            if (showAbove) {
+                centerX = corner.x.coerceIn(radius, size.width - radius)
+                centerY = (corner.y - radius - gap).coerceIn(radius, size.height - radius)
+            } else {
+                val preferRight = corner.x < size.width / 2f
+                val sideX = if (preferRight) corner.x + radius + gap else corner.x - radius - gap
+                centerX = sideX.coerceIn(radius, size.width - radius)
+                centerY = corner.y.coerceIn(radius, size.height - radius)
+            }
+            val center = Offset(centerX, centerY)
             val zoom = 3f
             val srcHalf = (radius / (scale * zoom)).coerceAtLeast(4f)
             val srcSize = (srcHalf * 2).toInt().coerceAtLeast(8)
