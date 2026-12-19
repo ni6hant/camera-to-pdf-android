@@ -117,10 +117,11 @@ Implemented and verified on this workstation (Windows, PowerShell, Gradle wrappe
 | PDF export: multi-page, Fit to image / A4 / Letter, image-quality slider with exact output size, fit-under-target-size slider + KB input, page-navigable pinch-zoomable output preview with loading fade, SAF save | Implemented |
 | Export progress, cancellation, filename validation, post-write size verification | Implemented |
 | Share/Open exported PDF through content URIs (FileProvider / SAF grant) | Implemented |
-| On-device OCR (ML Kit Latin) runs automatically per page with a remove option, copy/share | Implemented |
+| On-device OCR runs automatically per page with copy/share and remove; Latin, Devanagari, Chinese, Japanese and Korean models are bundled, script auto-selected from the device locale and overridable in settings | Implemented |
 | Searchable PDF text layer | **Not implemented** (see limitations) |
 | Arbitrary page rotation in 0.1° steps with white-expanded page bounds | Implemented |
 | Automatic per-page OCR with per-page removal | Implemented |
+| Multi-script OCR settings (enabled scripts, primary script, recognize-all) | Implemented |
 | Local library: list, rename, reopen, export, delete documents | Implemented |
 | Unit + instrumentation + Compose UI tests | Implemented, all passing |
 

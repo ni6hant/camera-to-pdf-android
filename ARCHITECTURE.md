@@ -254,3 +254,7 @@ The review flow has no confirm/discard step. Each imported or captured page is d
 ### ADR-010: Arbitrary rotation is stored, not baked
 
 Rotation is stored per page as REAL degrees (0.1 resolution). At export/preview the page bitmap is rotated with an expanded bounding box and white fill, so no content is ever cut. Thumbnails display the rotation visually; the PDF renderer applies it to the actual page.
+
+### ADR-011: Multi-script OCR with bundled models
+
+ML Kit recognizes scripts, not languages, so the app bundles the Latin, Devanagari, Chinese, Japanese and Korean recognizers (fully offline, no download step). `MultiScriptOcrEngine` runs recognizers sequentially, scores each result by script-character matching, keeps the best, and stops early when the first result is substantial (unless "recognize all" is enabled). The script set defaults from the device locale (Latin always enabled) and is configurable in the Text recognition settings screen. Adding the four extra scripts grew the universal debug APK by about 1.8 MB; ABI splits keep the per-device size lower.
