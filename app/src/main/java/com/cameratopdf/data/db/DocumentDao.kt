@@ -97,6 +97,9 @@ interface DocumentDao {
     @Query("UPDATE pages SET ocrText = :text, ocrStatus = :status WHERE id = :id")
     suspend fun updateOcr(id: String, text: String?, status: String)
 
+    @Query("UPDATE pages SET ocrText = NULL, ocrStatus = 'NONE' WHERE documentId = :documentId")
+    suspend fun clearOcr(documentId: String)
+
     @Query("DELETE FROM pages WHERE id = :id")
     suspend fun deletePage(id: String)
 }

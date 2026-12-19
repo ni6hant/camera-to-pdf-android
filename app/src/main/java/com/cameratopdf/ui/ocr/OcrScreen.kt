@@ -81,6 +81,15 @@ fun OcrScreen(viewModel: OcrViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = viewModel::removeAll,
+                    enabled = pages.any { it.ocrText != null || it.ocrStatus != OcrStatus.NONE }
+                ) { Text("Remove all OCR") }
+            }
             if (running) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(

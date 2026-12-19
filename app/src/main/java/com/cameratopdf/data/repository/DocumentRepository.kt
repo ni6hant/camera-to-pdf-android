@@ -197,6 +197,12 @@ class DocumentRepository(
         dao.touchDocument(page.documentId, System.currentTimeMillis())
     }
 
+    /** Removes OCR text from every page of a document. */
+    suspend fun clearOcr(documentId: String) = withContext(io) {
+        dao.clearOcr(documentId)
+        dao.touchDocument(documentId, System.currentTimeMillis())
+    }
+
     suspend fun getPage(pageId: String): Page? = withContext(io) {
         dao.getPage(pageId)?.toDomain()
     }

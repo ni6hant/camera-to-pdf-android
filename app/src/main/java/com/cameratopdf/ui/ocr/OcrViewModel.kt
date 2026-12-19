@@ -54,6 +54,11 @@ class OcrViewModel(
         viewModelScope.launch { repository.updateOcr(pageId, null, OcrStatus.NONE) }
     }
 
+    /** Removes recognized text from every page of the document. */
+    fun removeAll() {
+        viewModelScope.launch { repository.clearOcr(documentId) }
+    }
+
     fun runAll(only: Set<String>? = null) {
         if (_running.value) return
         viewModelScope.launch {
