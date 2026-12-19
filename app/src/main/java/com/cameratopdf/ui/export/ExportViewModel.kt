@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -104,6 +106,10 @@ class ExportViewModel(
     private var fitJob: Job? = null
     private var previewJob: Job? = null
     private var exportJob: Job? = null
+
+    // Only one heavy image/PDF operation at a time: rapid slider changes
+    // cancel queued work but never stack concurrent full exports.
+    private val heavyWorkMutex = Mutex()
 
     init {
         viewModelScope.launch {
@@ -222,9 +228,11 @@ class ExportViewModel(
         inputs: List<PdfPageInput>,
         settings: ExportSettings
     ): Long = withContext(Dispatchers.IO) {
-        val counter = CountingOutputStream()
-        exporter.export(counter, inputs, settings)
-        counter.bytesWritten
+        heavyWorkMutex.withLock {
+            val counter = CountingOutputStream()
+            exporter.export(counter, inputs, settings)
+            counter.bytesWritten
+        }
     }
 
     // -------------------------------------------------------------- preview
@@ -250,12 +258,14 @@ class ExportViewModel(
             val page = pageList[index]
             val snapshot = _settings.value
             val bitmap = withContext(Dispatchers.IO) {
-                runCatching {
-                    exporter.renderPagePreview(
-                        PdfPageInput(page.processedPath, page.rotationDegrees),
-                        snapshot
-                    )
-                }.getOrNull()
+                heavyWorkMutex.withLock {
+                    runCatching {
+                        exporter.renderPagePreview(
+                            PdfPageInput(page.processedPath, page.rotationDegrees),
+                            snapshot
+                        )
+                    }.getOrNull()
+                }
             }
             if (!isActive) return@launch
             if (bitmap != null) _preview.value = bitmap
