@@ -169,6 +169,42 @@ adb shell am start -n com.cameratopdf/.MainActivity
 
 The debug APK is produced at `app\build\outputs\apk\debug\app-debug.apk` (about 59 MB for the universal debug build with all ABIs and OCR models).
 
+## Release builds (Play Store)
+
+Signing credentials are read from `keystore.properties` (git-ignored - never commit it). The keystore itself (`keystore.jks`), alias and passwords must be backed up securely; losing them means you can never update the Play listing.
+
+**Versioning:** `version.properties` is the single source of truth. **Every Play Store upload must increase `versionCode`** (Play rejects a reused code) and should update `versionName`.
+
+| versionCode | versionName | Notes |
+|---:|---|---|
+| 2 | 1.1.0 | First signed release: multi-script OCR, auto-commit page review, rotation controls, export quality/target sliders |
+
+Current values (edit `version.properties` before each store build):
+
+```properties
+versionCode=2
+versionName=1.1.0
+```
+
+Build the signed artifacts:
+
+```powershell
+.\gradlew.bat assembleRelease   # signed APK for direct install/testing
+.\gradlew.bat bundleRelease     # signed AAB for the Play Store
+```
+
+Outputs:
+- `app\build\outputs\apk\release\app-release.apk`
+- `app\build\outputs\bundle\release\app-release.aab`
+
+Verify a signature (APK):
+
+```powershell
+& "C:\Android\build-tools\35.0.0\apksigner.bat" verify --print-certs app\build\outputs\apk\release\app-release.apk
+```
+
+Release builds are minified with R8; if a library breaks at runtime only in release, add the needed keep rules to `app\proguard-rules.pro`.
+
 ### Verified results (2026-12-19)
 
 - `.\gradlew.bat test` - 72 unit tests, 0 failures.
