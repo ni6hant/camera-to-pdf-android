@@ -57,6 +57,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -88,6 +90,8 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val previewPageIndex by viewModel.previewPageIndex.collectAsStateWithLifecycle()
     val previewLoading by viewModel.previewLoading.collectAsStateWithLifecycle()
+    val maxTargetKb by viewModel.maxTargetKb.collectAsStateWithLifecycle()
+    val fitNote by viewModel.fitNote.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -103,7 +107,8 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
         targetField = TextFieldValue(targetSizeKb?.toString().orEmpty())
     }
     fun applyTargetField() {
-        val value = targetField.text.toIntOrNull()?.coerceIn(MIN_TARGET_KB, MAX_TARGET_KB)
+        val value = targetField.text.toIntOrNull()
+            ?.coerceIn(ExportViewModel.MIN_TARGET_KB, maxTargetKb)
         viewModel.setTargetSizeKb(value)
     }
 
@@ -189,9 +194,9 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
             Text("Fit under target size", style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Slider(
-                    value = (targetSizeKb ?: DEFAULT_TARGET_KB).toFloat(),
+                    value = (targetSizeKb ?: minOf(DEFAULT_TARGET_KB, maxTargetKb)).toFloat(),
                     onValueChange = { viewModel.setTargetSizeKb(it.roundToInt()) },
-                    valueRange = MIN_TARGET_KB.toFloat()..MAX_TARGET_KB.toFloat(),
+                    valueRange = ExportViewModel.MIN_TARGET_KB.toFloat()..maxTargetKb.toFloat(),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -218,6 +223,11 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                         }
                 )
             }
+            Text(
+                "Maximum useful target: $maxTargetKb KB (based on the page images).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (targetSizeKb != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (fitting) {
@@ -226,7 +236,7 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                         Text("Adjusting quality to fit…", style = MaterialTheme.typography.bodySmall)
                     } else {
                         Text(
-                            "Quality adjusted to fit under ${targetSizeKb} KB",
+                            fitNote ?: "Target ${targetSizeKb} KB",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -276,6 +286,18 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                     .height(280.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
+                    // Claim two-finger events at the Initial pass so the parent
+                    // vertical scroll cannot steal the pinch gesture.
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } > 1) {
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                    }
                     .transformable(transformState)
             ) {
                 val current = preview
@@ -407,8 +429,6 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
     }
 }
 
-private const val MIN_TARGET_KB = 50
-private const val MAX_TARGET_KB = 10240
 private const val DEFAULT_TARGET_KB = 500
 
 private fun formatSize(bytes: Long): String = when {

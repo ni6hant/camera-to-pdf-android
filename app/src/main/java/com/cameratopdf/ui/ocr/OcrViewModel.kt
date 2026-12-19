@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cameratopdf.core.model.OcrStatus
 import com.cameratopdf.core.model.Page
-import com.cameratopdf.core.ocr.OcrScript
 import com.cameratopdf.data.repository.DocumentRepository
 import com.cameratopdf.processing.Bitmaps
 import com.cameratopdf.processing.ocr.OcrEngine
@@ -14,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,12 +40,13 @@ class OcrViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    /** Forces a single recognizer for the next run; null means automatic. */
-    private val _scriptOverride = MutableStateFlow<OcrScript?>(null)
-    val scriptOverride: StateFlow<OcrScript?> = _scriptOverride
-
-    fun setScriptOverride(script: OcrScript?) {
-        _scriptOverride.value = script
+    init {
+        // OCR runs by default: recognize any page that has no text yet.
+        viewModelScope.launch {
+            val first = pages.filter { it.isNotEmpty() }.first()
+            val missing = first.filter { it.ocrStatus == OcrStatus.NONE }.map { it.id }.toSet()
+            if (missing.isNotEmpty()) runAll(missing)
+        }
     }
 
     /** Removes recognized text from a page (OCR stays off until re-run). */
@@ -52,13 +54,14 @@ class OcrViewModel(
         viewModelScope.launch { repository.updateOcr(pageId, null, OcrStatus.NONE) }
     }
 
-    fun runAll() {
+    fun runAll(only: Set<String>? = null) {
         if (_running.value) return
         viewModelScope.launch {
             _running.value = true
             _error.value = null
             try {
                 val current = repository.getPages(documentId)
+                    .filter { only == null || it.id in only }
                 _progress.value = 0 to current.size
                 current.forEachIndexed { index, page ->
                     repository.updateOcr(page.id, page.ocrText, OcrStatus.RUNNING)
@@ -76,10 +79,7 @@ class OcrViewModel(
                             repository.updateOcr(page.id, null, OcrStatus.FAILED)
                         } else {
                             try {
-                                val result = ocrEngine.recognize(
-                                    bitmap,
-                                    _scriptOverride.value?.let { setOf(it) } ?: emptySet()
-                                )
+                                val result = ocrEngine.recognize(bitmap)
                                 when {
                                     result == null -> repository.updateOcr(page.id, null, OcrStatus.FAILED)
                                     result.text.isBlank() -> repository.updateOcr(page.id, null, OcrStatus.EMPTY)

@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 sealed interface ExportUiState {
     data object Idle : ExportUiState
@@ -73,6 +74,16 @@ class ExportViewModel(
     private val _targetSizeKb = MutableStateFlow<Int?>(null)
     val targetSizeKb: StateFlow<Int?> = _targetSizeKb
 
+    /**
+     * Upper bound for the target: the combined size of the page images. A
+     * larger PDF target could not add real detail, only encoding overhead.
+     */
+    private val _maxTargetKb = MutableStateFlow(MAX_TARGET_KB)
+    val maxTargetKb: StateFlow<Int> = _maxTargetKb
+
+    private val _fitNote = MutableStateFlow<String?>(null)
+    val fitNote: StateFlow<String?> = _fitNote
+
     private val _fitting = MutableStateFlow(false)
     val fitting: StateFlow<Boolean> = _fitting
 
@@ -103,6 +114,13 @@ class ExportViewModel(
         viewModelScope.launch {
             pages.collect { list ->
                 if (list.isNotEmpty()) {
+                    val sourceBytes = list.sumOf { File(it.processedPath).length() }
+                    val maxKb = (sourceBytes / 1024).toInt()
+                        .coerceIn(MIN_TARGET_KB, MAX_TARGET_KB)
+                    _maxTargetKb.value = maxKb
+                    _targetSizeKb.update { current ->
+                        current?.coerceAtMost(maxKb)
+                    }
                     _previewPageIndex.update { it.coerceIn(0, list.size - 1) }
                     scheduleMeasurement()
                     schedulePreview()
@@ -119,6 +137,7 @@ class ExportViewModel(
 
     fun setQualitySlider(value: Int) {
         _settings.update { it.copy(quality = ImageQuality.fromSlider(value)) }
+        _fitNote.value = null
         scheduleMeasurement()
         schedulePreview()
     }
@@ -130,8 +149,9 @@ class ExportViewModel(
     // ------------------------------------------------------------ target fit
 
     fun setTargetSizeKb(kb: Int?) {
-        _targetSizeKb.value = kb
+        _targetSizeKb.value = kb?.coerceIn(MIN_TARGET_KB, _maxTargetKb.value)
         fitJob?.cancel()
+        _fitNote.value = null
         if (kb == null) {
             _fitting.value = false
             return
@@ -143,7 +163,7 @@ class ExportViewModel(
                 val pageList = repository.getPages(documentId)
                 if (pageList.isEmpty()) return@launch
                 val inputs = pageList.map { PdfPageInput(it.processedPath, it.rotationDegrees) }
-                val target = kb * 1024L
+                val target = (_targetSizeKb.value ?: return@launch) * 1024L
                 val pageSize = _settings.value.pageSize
                 val best = QualityFitter.fit(target, maxIterations = 5) { quality ->
                     val candidate = ExportSettings(
@@ -153,7 +173,15 @@ class ExportViewModel(
                     )
                     measurePdfSize(inputs, candidate)
                 }
-                _settings.update { it.copy(quality = ImageQuality.fromSlider(best)) }
+                val current = _settings.value.quality.sliderValue
+                if (best < current) {
+                    _settings.update { it.copy(quality = ImageQuality.fromSlider(best)) }
+                    _fitNote.value = "Quality lowered to fit under $_targetSizeKb KB"
+                } else {
+                    // Never increase quality just to fill a target: the
+                    // current output already fits.
+                    _fitNote.value = "Already under target at the current quality"
+                }
                 scheduleMeasurement()
                 schedulePreview()
             } finally {
@@ -312,5 +340,10 @@ class ExportViewModel(
             }
         }
         return total
+    }
+
+    companion object {
+        const val MIN_TARGET_KB = 50
+        const val MAX_TARGET_KB = 10240
     }
 }

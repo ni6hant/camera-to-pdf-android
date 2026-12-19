@@ -130,6 +130,7 @@ class EditorViewModel(
     private val previewJobs = mutableMapOf<String, Job>()
     private val processJobs = mutableMapOf<String, Job>()
     private val ocrJobs = mutableMapOf<String, Job>()
+    private val rotationJobs = mutableMapOf<String, Job>()
 
     // ---------------------------------------------------------------- import
 
@@ -277,6 +278,7 @@ class EditorViewModel(
         previewJobs.remove(pageId)?.cancel()
         processJobs.remove(pageId)?.cancel()
         ocrJobs.remove(pageId)?.cancel()
+        rotationJobs.remove(pageId)?.cancel()
     }
 
     // ------------------------------------------------------------- detection
@@ -341,7 +343,21 @@ class EditorViewModel(
         val page = selectedPage() ?: return
         val snapped = (degrees * 10f).roundToInt() / 10f
         updatePending(page.pageId) { it.copy(rotationDegrees = snapped) }
-        processPage(page.pageId)
+        // Central preview reflects the rotation immediately.
+        schedulePreview(page.pageId)
+        // Re-run detection once the user stops adjusting.
+        scheduleRotationDetection(page.pageId)
+    }
+
+    private fun scheduleRotationDetection(pageId: String) {
+        rotationJobs[pageId]?.cancel()
+        rotationJobs[pageId] = viewModelScope.launch {
+            delay(700)
+            val page = pendingPage(pageId) ?: return@launch
+            if (page.detecting) return@launch
+            updatePending(pageId) { it.copy(detecting = true) }
+            runDetection(pageId)
+        }
     }
 
     fun onResetCrop() {
@@ -362,10 +378,18 @@ class EditorViewModel(
             val preview = runCatching {
                 processor.preview(page.sourcePreview, page.quad, page.enhancement, PREVIEW_MAX_DIM)
             }.getOrNull()
+            // Rotation is applied after the warp so the preview matches the
+            // final page (expanded bounds, white fill).
+            val rotated = preview?.let { bitmap ->
+                Bitmaps.rotate(bitmap, page.rotationDegrees)
+            }
             if (!isActive) return@launch
             val current = pendingPage(pageId) ?: return@launch
-            if (current.quad == page.quad && current.enhancement == page.enhancement) {
-                updatePending(pageId) { it.copy(preview = preview, previewing = false) }
+            if (current.quad == page.quad &&
+                current.enhancement == page.enhancement &&
+                current.rotationDegrees == page.rotationDegrees
+            ) {
+                updatePending(pageId) { it.copy(preview = rotated, previewing = false) }
             }
         }
     }

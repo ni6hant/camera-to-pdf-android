@@ -629,28 +629,41 @@ private fun MultiPageReview(
                     )
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 16.dp)
+            Surface(
+                tonalElevation = 2.dp,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
-                Text("Rotation", style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = page.rotationDegrees,
-                    onValueChange = onRotation,
-                    valueRange = -180f..180f,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                )
-                Text(
-                    rotationText,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.width(52.dp)
-                )
-                TextButton(
-                    onClick = { onRotation(0f) },
-                    enabled = page.rotationDegrees != 0f
-                ) { Text("0°") }
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Rotation", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.weight(1f))
+                        Text(rotationText, style = MaterialTheme.typography.titleSmall)
+                    }
+                    Slider(
+                        value = page.rotationDegrees.coerceIn(-45f, 45f),
+                        onValueChange = {
+                            onRotation(it)
+                            showResult = true
+                        },
+                        valueRange = -45f..45f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        RotationStepButton("-90°") { onRotation(page.rotationDegrees - 90f); showResult = true }
+                        RotationStepButton("-1°") { onRotation(page.rotationDegrees - 1f); showResult = true }
+                        RotationStepButton("-0.1°") { onRotation(page.rotationDegrees - 0.1f); showResult = true }
+                        RotationStepButton("+0.1°") { onRotation(page.rotationDegrees + 0.1f); showResult = true }
+                        RotationStepButton("+1°") { onRotation(page.rotationDegrees + 1f); showResult = true }
+                        RotationStepButton("+90°") { onRotation(page.rotationDegrees + 90f); showResult = true }
+                        RotationStepButton("0°") { onRotation(0f); showResult = true }
+                    }
+                }
             }
             Row(modifier = Modifier.padding(horizontal = 8.dp)) {
                 TextButton(onClick = onReset) { Text(stringResource(R.string.crop_reset)) }
@@ -775,6 +788,17 @@ private fun PageCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RotationStepButton(label: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        modifier = Modifier.height(34.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }
 
