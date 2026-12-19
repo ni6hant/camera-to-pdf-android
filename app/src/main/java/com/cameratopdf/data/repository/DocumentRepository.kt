@@ -6,8 +6,10 @@ import com.cameratopdf.core.model.DocumentStatus
 import com.cameratopdf.core.model.EnhancementMode
 import com.cameratopdf.core.model.OcrStatus
 import com.cameratopdf.core.model.Page
+import com.cameratopdf.core.model.Quad
 import com.cameratopdf.core.storage.FileStore
 import com.cameratopdf.core.validation.PageOrder
+import com.cameratopdf.core.validation.QuadCodec
 import com.cameratopdf.data.db.AppDatabase
 import com.cameratopdf.data.db.DocumentEntity
 import com.cameratopdf.data.db.DocumentSummary
@@ -81,7 +83,8 @@ class DocumentRepository(
         width: Int,
         height: Int,
         enhancement: EnhancementMode,
-        rotationDegrees: Int = 0
+        rotationDegrees: Float = 0f,
+        crop: Quad? = null
     ): Page = withContext(io) {
         database.withTransaction {
             val position = (dao.maxPosition(documentId) ?: -1) + 1
@@ -96,6 +99,8 @@ class DocumentRepository(
                 enhancement = enhancement.name,
                 width = width,
                 height = height,
+                cropGeometry = crop?.let { QuadCodec.encodeNormalized(it, 1, 1) }
+                    ?: "0,0;1,0;1,1;0,1",
                 ocrText = null,
                 ocrStatus = OcrStatus.NONE.name
             )
@@ -117,10 +122,35 @@ class DocumentRepository(
         fileStore.deletePageFiles(page.documentId, pageId)
     }
 
-    suspend fun rotatePage(pageId: String, deltaDegrees: Int) = withContext(io) {
+    suspend fun rotatePage(pageId: String, deltaDegrees: Float) = withContext(io) {
         val page = dao.getPage(pageId) ?: return@withContext
-        val rotation = ((page.rotationDegrees + deltaDegrees) % 360 + 360) % 360
+        val rotation = (((page.rotationDegrees + deltaDegrees) % 360f) + 360f) % 360f
         dao.updateRotation(pageId, rotation)
+        dao.touchDocument(page.documentId, System.currentTimeMillis())
+    }
+
+    /** Replaces the rendered image of an existing page after a reprocess. */
+    suspend fun updatePageImage(
+        pageId: String,
+        processedPath: String,
+        thumbnailPath: String,
+        width: Int,
+        height: Int,
+        enhancement: EnhancementMode,
+        rotationDegrees: Float,
+        crop: Quad?
+    ) = withContext(io) {
+        val page = dao.getPage(pageId) ?: return@withContext
+        dao.updatePageImage(
+            id = pageId,
+            processedPath = processedPath,
+            thumbnailPath = thumbnailPath,
+            width = width,
+            height = height,
+            enhancement = enhancement.name,
+            rotation = rotationDegrees,
+            crop = crop?.let { QuadCodec.encodeNormalized(it, 1, 1) } ?: "0,0;1,0;1,1;0,1"
+        )
         dao.touchDocument(page.documentId, System.currentTimeMillis())
     }
 
@@ -206,6 +236,7 @@ class DocumentRepository(
         enhancement = EnhancementMode.fromStorageKey(enhancement),
         width = width,
         height = height,
+        crop = QuadCodec.decodeNormalized(cropGeometry),
         ocrText = ocrText,
         ocrStatus = runCatching { OcrStatus.valueOf(ocrStatus) }.getOrDefault(OcrStatus.NONE)
     )

@@ -76,7 +76,23 @@ interface DocumentDao {
     suspend fun updatePosition(id: String, position: Int)
 
     @Query("UPDATE pages SET rotationDegrees = :rotation WHERE id = :id")
-    suspend fun updateRotation(id: String, rotation: Int)
+    suspend fun updateRotation(id: String, rotation: Float)
+
+    @Query(
+        "UPDATE pages SET processedPath = :processedPath, thumbnailPath = :thumbnailPath, " +
+            "width = :width, height = :height, enhancement = :enhancement, " +
+            "rotationDegrees = :rotation, cropGeometry = :crop WHERE id = :id"
+    )
+    suspend fun updatePageImage(
+        id: String,
+        processedPath: String,
+        thumbnailPath: String,
+        width: Int,
+        height: Int,
+        enhancement: String,
+        rotation: Float,
+        crop: String
+    )
 
     @Query("UPDATE pages SET ocrText = :text, ocrStatus = :status WHERE id = :id")
     suspend fun updateOcr(id: String, text: String?, status: String)

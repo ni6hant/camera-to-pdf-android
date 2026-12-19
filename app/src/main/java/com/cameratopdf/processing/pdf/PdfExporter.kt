@@ -18,7 +18,7 @@ import kotlin.coroutines.coroutineContext
 
 data class PdfPageInput(
     val imagePath: String,
-    val rotationDegrees: Int
+    val rotationDegrees: Float
 )
 
 data class PdfExportResult(val pageCount: Int)
@@ -50,7 +50,7 @@ class PdfExporter {
                     ?: error("Page image could not be decoded")
                 var bitmap: Bitmap = decoded
                 try {
-                    if (page.rotationDegrees % 360 != 0) {
+                    if (page.rotationDegrees % 360f != 0f) {
                         bitmap = Bitmaps.rotate(bitmap, page.rotationDegrees)
                     }
                     val spec = PdfPageLayout.spec(
@@ -137,7 +137,7 @@ class PdfExporter {
         val decoded = Bitmaps.decodeFile(file, settings.quality.maxDimensionPx) ?: return null
         var bitmap = decoded
         try {
-            if (page.rotationDegrees % 360 != 0) {
+            if (page.rotationDegrees % 360f != 0f) {
                 bitmap = Bitmaps.rotate(bitmap, page.rotationDegrees)
             }
             val spec = PdfPageLayout.spec(

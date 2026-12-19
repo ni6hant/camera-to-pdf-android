@@ -27,7 +27,7 @@ fun FileImage(
     path: String,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    rotationDegrees: Int = 0,
+    rotationDegrees: Float = 0f,
     maxDimension: Int = 720
 ) {
     val image by produceState<ImageBitmap?>(initialValue = null, path, maxDimension) {
@@ -40,7 +40,7 @@ fun FileImage(
         Image(
             bitmap = current,
             contentDescription = contentDescription,
-            modifier = modifier.graphicsLayer { rotationZ = rotationDegrees.toFloat() },
+            modifier = modifier.graphicsLayer { rotationZ = rotationDegrees },
             contentScale = ContentScale.Fit
         )
     } else {

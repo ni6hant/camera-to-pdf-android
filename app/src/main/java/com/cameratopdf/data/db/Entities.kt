@@ -35,10 +35,13 @@ data class PageEntity(
     val sourcePath: String,
     val processedPath: String,
     val thumbnailPath: String,
-    val rotationDegrees: Int,
+    @ColumnInfo(defaultValue = "0")
+    val rotationDegrees: Float,
     val enhancement: String,
     val width: Int,
     val height: Int,
+    @ColumnInfo(defaultValue = "0,0;1,0;1,1;0,1")
+    val cropGeometry: String,
     val ocrText: String?,
     val ocrStatus: String
 )

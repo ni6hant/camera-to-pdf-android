@@ -68,7 +68,7 @@ class PdfExporterInstrumentedTest {
         val file = File(dir, "$name.jpg")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         bitmap.recycle()
-        return PdfPageInput(file.absolutePath, 0)
+        return PdfPageInput(file.absolutePath, 0f)
     }
 
     private fun renderPages(pdf: File): List<Pair<Int, Int>> {
@@ -130,7 +130,7 @@ class PdfExporterInstrumentedTest {
         val out = File(dir, "rotated.pdf")
         exportTo(
             out,
-            listOf(page.copy(rotationDegrees = 90)),
+            listOf(page.copy(rotationDegrees = 90f)),
             ExportSettings(pageSize = PageSizeOption.FIT_IMAGE)
         )
         val rendered = renderPages(out)

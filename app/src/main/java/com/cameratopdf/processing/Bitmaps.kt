@@ -3,7 +3,9 @@ package com.cameratopdf.processing
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.cameratopdf.processing.detection.GrayImage
@@ -11,7 +13,8 @@ import com.cameratopdf.processing.enhancement.Enhancer
 import com.cameratopdf.processing.perspective.ArgbImage
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Bitmap decoding/normalization helpers. All heavy operations are intended to
@@ -39,7 +42,7 @@ object Bitmaps {
         } catch (_: Exception) {
             0
         }
-        return scaleDown(rotate(decoded, rotation), maxDimension)
+        return scaleDown(rotate(decoded, rotation.toFloat()), maxDimension)
     }
 
     /** Decodes a content URI, applying EXIF orientation from its stream. */
@@ -81,7 +84,7 @@ object Bitmaps {
                 0
             }
         } ?: 0
-        return scaleDown(rotate(decoded, rotation), maxDimension)
+        return scaleDown(rotate(decoded, rotation.toFloat()), maxDimension)
     }
 
     /** Copies a URI into [target] after normalizing EXIF orientation. */
@@ -110,13 +113,30 @@ object Bitmaps {
         }
     }
 
-    fun rotate(bitmap: Bitmap, degrees: Int): Bitmap {
-        val normalized = ((degrees % 360) + 360) % 360
-        if (normalized == 0) return bitmap
-        val matrix = Matrix().apply { postRotate(normalized.toFloat()) }
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        if (rotated != bitmap) bitmap.recycle()
-        return rotated
+    /**
+     * Rotates by an arbitrary angle, expanding the bounds so no content is
+     * cut off; the newly exposed areas are filled white (document pages are
+     * white paper). Multiples of 90 degrees swap dimensions exactly.
+     */
+    fun rotate(bitmap: Bitmap, degrees: Float): Bitmap {
+        val normalized = ((degrees % 360f) + 360f) % 360f
+        if (normalized == 0f) return bitmap
+        val radians = Math.toRadians(normalized.toDouble())
+        val cos = abs(Math.cos(radians))
+        val sin = abs(Math.sin(radians))
+        val newW = (bitmap.width * cos + bitmap.height * sin).roundToInt().coerceAtLeast(1)
+        val newH = (bitmap.width * sin + bitmap.height * cos).roundToInt().coerceAtLeast(1)
+        val output = Bitmap.createBitmap(newW, newH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val matrix = Matrix().apply {
+            postTranslate(-bitmap.width / 2f, -bitmap.height / 2f)
+            postRotate(normalized)
+            postTranslate(newW / 2f, newH / 2f)
+        }
+        canvas.drawBitmap(bitmap, matrix, Paint(Paint.FILTER_BITMAP_FLAG))
+        bitmap.recycle()
+        return output
     }
 
     fun scaleDown(bitmap: Bitmap, maxDimension: Int): Bitmap {

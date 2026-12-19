@@ -20,10 +20,13 @@ data class Page(
     val sourcePath: String,
     val processedPath: String,
     val thumbnailPath: String,
-    val rotationDegrees: Int,
+    /** Arbitrary rotation in degrees (0.1 resolution), applied on export. */
+    val rotationDegrees: Float,
     val enhancement: EnhancementMode,
     val width: Int,
     val height: Int,
+    /** Crop quad in normalized 0..1 source coordinates, used for reprocessing. */
+    val crop: Quad?,
     val ocrText: String?,
     val ocrStatus: OcrStatus
 )

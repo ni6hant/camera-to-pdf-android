@@ -48,6 +48,7 @@ fun editorFactory(container: AppContainer) = viewModelFactory {
             repository = container.repository,
             fileStore = container.fileStore,
             processor = container.processor,
+            ocrEngine = container.ocrEngine,
             contentResolver = container.contentResolver,
             savedStateHandle = handle
         )

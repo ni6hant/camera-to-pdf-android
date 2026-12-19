@@ -47,6 +47,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -143,11 +144,17 @@ fun EditorScreen(
             onMove = viewModel::movePending,
             onQuadChange = viewModel::onQuadChange,
             onEnhancement = viewModel::onEnhancementSelected,
+            onRotation = viewModel::onRotationChanged,
             onReset = viewModel::onResetCrop,
             onAutoDetect = viewModel::onAutoDetect,
             onCancelDetect = viewModel::onCancelAutoDetect,
-            onAccept = viewModel::onAcceptPending,
-            onDiscard = viewModel::discardPending,
+            onRemove = viewModel::removePending,
+            onAddCamera = launchSystemCamera,
+            onAddImages = {
+                pickImages.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
             onClose = viewModel::finishReview
         )
         return
@@ -275,8 +282,8 @@ fun EditorScreen(
                             index = index,
                             canMoveEarlier = index > 0,
                             canMoveLater = index < state.pages.size - 1,
-                            onRotateLeft = { viewModel.rotatePage(page.id, -90) },
-                            onRotateRight = { viewModel.rotatePage(page.id, 90) },
+                            onRotateLeft = { viewModel.rotatePage(page.id, -90f) },
+                            onRotateRight = { viewModel.rotatePage(page.id, 90f) },
                             onMoveEarlier = { viewModel.movePage(page.id, -1) },
                             onMoveLater = { viewModel.movePage(page.id, 1) },
                             onDuplicate = { viewModel.duplicatePage(page.id) },
@@ -368,28 +375,31 @@ private fun MultiPageReview(
     onMove: (Int) -> Unit,
     onQuadChange: (Quad) -> Unit,
     onEnhancement: (EnhancementMode) -> Unit,
+    onRotation: (Float) -> Unit,
     onReset: () -> Unit,
     onAutoDetect: () -> Unit,
     onCancelDetect: () -> Unit,
-    onAccept: () -> Unit,
-    onDiscard: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onAddCamera: () -> Unit,
+    onAddImages: () -> Unit,
     onClose: () -> Unit
 ) {
+    if (pending.isEmpty()) return
     val index = selectedIndex.coerceIn(0, pending.size - 1)
     val page = pending[index]
     var showResult by remember(page.pageId) { mutableStateOf(false) }
-    var confirmClose by remember { mutableStateOf(false) }
-    var discardTarget by remember { mutableStateOf<PendingPage?>(null) }
+    var addMenuOpen by remember { mutableStateOf(false) }
     val previewImage = remember(page.preview) { page.preview?.asImageBitmap() }
+    val rotationText = String.format(java.util.Locale.US, "%.1f°", page.rotationDegrees)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Review pages (${index + 1}/${pending.size})") },
+                title = { Text("Pages (${index + 1}/${pending.size})") },
                 navigationIcon = {
-                    IconButton(onClick = { confirmClose = true }) {
-                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close))
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Filled.Close, contentDescription = "Done")
                     }
                 }
             )
@@ -400,7 +410,6 @@ private fun MultiPageReview(
                 .padding(innerPadding)
                 .fillMaxSize()
         ) {
-            // Page selector strip.
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -408,10 +417,11 @@ private fun MultiPageReview(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 itemsIndexed(pending, key = { _, p -> p.pageId }) { itemIndex, item ->
-                    val thumb = remember(item.sourcePreview) { item.sourcePreview.asImageBitmap() }
+                    val thumbSource = item.stripPreview ?: item.sourcePreview
+                    val thumb = remember(thumbSource) { thumbSource.asImageBitmap() }
                     Box(
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(76.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .border(
                                 width = if (itemIndex == index) 2.dp else 1.dp,
@@ -427,14 +437,17 @@ private fun MultiPageReview(
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit
                         )
-                        if (item.detecting || item.accepting) {
+                        if (item.processing || item.detecting) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(Color(0x66000000)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
                             }
                         }
                         Surface(
@@ -451,12 +464,60 @@ private fun MultiPageReview(
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(2.dp)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xCC000000))
+                                .clickable { onRemove(item.pageId) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Remove page",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+                item {
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { addMenuOpen = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = "Add page")
+                        }
+                        DropdownMenu(
+                            expanded = addMenuOpen,
+                            onDismissRequest = { addMenuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.system_camera)) },
+                                onClick = { addMenuOpen = false; onAddCamera() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.import_images)) },
+                                onClick = { addMenuOpen = false; onAddImages() }
+                            )
+                        }
                     }
                 }
             }
 
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
+                modifier = Modifier.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = { onMove(-1) }, enabled = index > 0) {
@@ -464,6 +525,12 @@ private fun MultiPageReview(
                 }
                 TextButton(onClick = { onMove(1) }, enabled = index < pending.size - 1) {
                     Text("Move later")
+                }
+                Spacer(Modifier.weight(1f))
+                if (page.processing) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Saving…", style = MaterialTheme.typography.bodySmall)
                 }
             }
 
@@ -562,59 +629,36 @@ private fun MultiPageReview(
                     )
                 }
             }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            ) {
+                Text("Rotation", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = page.rotationDegrees,
+                    onValueChange = onRotation,
+                    valueRange = -180f..180f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                )
+                Text(
+                    rotationText,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.width(52.dp)
+                )
+                TextButton(
+                    onClick = { onRotation(0f) },
+                    enabled = page.rotationDegrees != 0f
+                ) { Text("0°") }
+            }
             Row(modifier = Modifier.padding(horizontal = 8.dp)) {
                 TextButton(onClick = onReset) { Text(stringResource(R.string.crop_reset)) }
                 TextButton(onClick = onAutoDetect) { Text(stringResource(R.string.crop_auto_detect)) }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { discardTarget = page },
-                    modifier = Modifier.weight(1f),
-                    enabled = !page.accepting
-                ) { Text("Discard") }
-                Button(
-                    onClick = onAccept,
-                    modifier = Modifier.weight(1f),
-                    enabled = !page.accepting && !page.detecting
-                ) {
-                    if (page.accepting) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text("Confirm page")
-                    }
-                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onClose) { Text("Done") }
             }
         }
-    }
-
-    if (confirmClose) {
-        ConfirmDialog(
-            title = "Close review?",
-            message = "Unconfirmed pages will be discarded. Confirmed pages stay in the document.",
-            confirmLabel = "Discard and close",
-            onConfirm = {
-                confirmClose = false
-                onClose()
-            },
-            onDismiss = { confirmClose = false }
-        )
-    }
-    discardTarget?.let { target ->
-        ConfirmDialog(
-            title = "Discard page?",
-            message = "This page will not be added to the document.",
-            confirmLabel = "Discard",
-            onConfirm = {
-                discardTarget = null
-                onDiscard(target.pageId)
-            },
-            onDismiss = { discardTarget = null }
-        )
     }
 }
 

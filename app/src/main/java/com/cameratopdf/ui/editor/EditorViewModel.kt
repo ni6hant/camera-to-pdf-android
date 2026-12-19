@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cameratopdf.core.model.Document
 import com.cameratopdf.core.model.EnhancementMode
+import com.cameratopdf.core.model.OcrStatus
 import com.cameratopdf.core.model.Page
 import com.cameratopdf.core.model.Quad
 import com.cameratopdf.core.storage.FileStore
@@ -16,6 +17,7 @@ import com.cameratopdf.data.repository.DocumentRepository
 import com.cameratopdf.processing.Bitmaps
 import com.cameratopdf.processing.DefaultDocumentImageProcessor
 import com.cameratopdf.processing.DocumentImageProcessor
+import com.cameratopdf.processing.ocr.OcrEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,10 +37,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
- * A page staged for review but not yet confirmed into the document. Its
- * preview/quad/enhancement are per page, and it must be accepted individually.
+ * A page being reviewed. Pages are committed into the document automatically
+ * (no confirm step); adjusting crop/enhancement/rotation reprocesses the
+ * committed page in place.
  */
 data class PendingPage(
     val pageId: String,
@@ -49,10 +53,15 @@ data class PendingPage(
     val detected: Boolean,
     val confidence: Float,
     val enhancement: EnhancementMode = EnhancementMode.ORIGINAL,
+    val rotationDegrees: Float = 0f,
+    /** Cropped result shown in the page strip; refreshed after every reprocess. */
+    val stripPreview: Bitmap? = null,
+    /** Enhanced preview shown in the main area. */
     val preview: Bitmap? = null,
     val previewing: Boolean = false,
     val detecting: Boolean = false,
-    val accepting: Boolean = false
+    val processing: Boolean = false,
+    val committed: Boolean = false
 )
 
 data class EditorUiState(
@@ -71,6 +80,7 @@ class EditorViewModel(
     private val repository: DocumentRepository,
     private val fileStore: FileStore,
     private val processor: DocumentImageProcessor,
+    private val ocrEngine: OcrEngine,
     private val contentResolver: ContentResolver,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -118,7 +128,8 @@ class EditorViewModel(
     private val detectionMutex = Mutex()
     private val detectJobs = mutableMapOf<String, Job>()
     private val previewJobs = mutableMapOf<String, Job>()
-    private val acceptJobs = mutableMapOf<String, Job>()
+    private val processJobs = mutableMapOf<String, Job>()
+    private val ocrJobs = mutableMapOf<String, Job>()
 
     // ---------------------------------------------------------------- import
 
@@ -149,7 +160,6 @@ class EditorViewModel(
                 .getOrDefault(false)
         }
         if (!ok) {
-            // One retry: content providers occasionally fail a first read.
             ok = withContext(Dispatchers.IO) {
                 runCatching { Bitmaps.normalizeUriToFile(contentResolver, uri, target) }
                     .getOrDefault(false)
@@ -160,9 +170,7 @@ class EditorViewModel(
             emit(MESSAGE_IMPORT_FAILED)
             return
         }
-        val preview = withContext(Dispatchers.IO) {
-            Bitmaps.decodeFile(target, REVIEW_PREVIEW_DIM)
-        }
+        val preview = withContext(Dispatchers.IO) { Bitmaps.decodeFile(target, REVIEW_PREVIEW_DIM) }
         if (preview == null) {
             target.delete()
             emit(MESSAGE_IMPORT_FAILED)
@@ -200,11 +208,16 @@ class EditorViewModel(
         val item = reordered.removeAt(from)
         reordered.add(to, item)
         local.update { it.copy(pending = reordered, selectedPending = to) }
+        // Keep the persisted document order in sync when the page is already
+        // committed.
+        if (item.committed) {
+            viewModelScope.launch { repository.movePage(documentId, item.pageId, offset) }
+        }
     }
 
-    fun discardPending(pageId: String) {
-        cancelJobs(pageId)
+    fun removePending(pageId: String) {
         val page = local.value.pending.firstOrNull { it.pageId == pageId } ?: return
+        cancelJobs(pageId)
         local.update { state ->
             val remaining = state.pending.filterNot { it.pageId == pageId }
             state.copy(
@@ -212,16 +225,40 @@ class EditorViewModel(
                 selectedPending = state.selectedPending.coerceIn(0, (remaining.size - 1).coerceAtLeast(0))
             )
         }
-        viewModelScope.launch(Dispatchers.IO) { page.sourceFile.delete() }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.deletePage(pageId) }
+            page.sourceFile.delete()
+        }
     }
 
-    /** Leaves review, discarding unconfirmed pending pages. */
+    /** Leaves review. Pages are already committed, so nothing needs saving. */
     fun finishReview() {
         val remaining = local.value.pending
         remaining.forEach { cancelJobs(it.pageId) }
         local.update { it.copy(pending = emptyList(), selectedPending = 0) }
-        viewModelScope.launch(Dispatchers.IO) { remaining.forEach { it.sourceFile.delete() } }
+        viewModelScope.launch(Dispatchers.IO) {
+            remaining.forEach { it.sourceFile.delete() }
+        }
     }
+
+    private fun PendingPage.normalizedQuad(): Quad = Quad(
+        com.cameratopdf.core.model.Vec2(
+            quad.topLeft.x / sourcePreview.width,
+            quad.topLeft.y / sourcePreview.height
+        ),
+        com.cameratopdf.core.model.Vec2(
+            quad.topRight.x / sourcePreview.width,
+            quad.topRight.y / sourcePreview.height
+        ),
+        com.cameratopdf.core.model.Vec2(
+            quad.bottomRight.x / sourcePreview.width,
+            quad.bottomRight.y / sourcePreview.height
+        ),
+        com.cameratopdf.core.model.Vec2(
+            quad.bottomLeft.x / sourcePreview.width,
+            quad.bottomLeft.y / sourcePreview.height
+        )
+    )
 
     private fun pendingPage(pageId: String): PendingPage? =
         local.value.pending.firstOrNull { it.pageId == pageId }
@@ -238,7 +275,8 @@ class EditorViewModel(
     private fun cancelJobs(pageId: String) {
         detectJobs.remove(pageId)?.cancel()
         previewJobs.remove(pageId)?.cancel()
-        acceptJobs.remove(pageId)?.cancel()
+        processJobs.remove(pageId)?.cancel()
+        ocrJobs.remove(pageId)?.cancel()
     }
 
     // ------------------------------------------------------------- detection
@@ -260,8 +298,10 @@ class EditorViewModel(
                         detecting = false
                     )
                 }
-                if (selectedPage()?.pageId == pageId) schedulePreview(pageId)
             }
+            // Commit (or refresh) after detection settles.
+            processPage(pageId, immediate = true)
+            if (selectedPage()?.pageId == pageId) schedulePreview(pageId)
         }
     }
 
@@ -273,20 +313,20 @@ class EditorViewModel(
         runDetection(page.pageId)
     }
 
-    /** Cancels detection for the selected page; the current quad is kept. */
     fun onCancelAutoDetect() {
         val page = selectedPage() ?: return
         detectJobs.remove(page.pageId)?.cancel()
         updatePending(page.pageId) { it.copy(detecting = false) }
     }
 
-    // ------------------------------------------------------------ crop/effects
+    // ---------------------------------------------------- crop/effects/rotate
 
     fun onQuadChange(quad: Quad) {
         val page = selectedPage() ?: return
         val clamped = CropGeometry.clampToBounds(quad, page.sourcePreview.width, page.sourcePreview.height)
         updatePending(page.pageId) { it.copy(quad = clamped) }
         schedulePreview(page.pageId)
+        processPage(page.pageId)
     }
 
     fun onEnhancementSelected(mode: EnhancementMode) {
@@ -294,6 +334,14 @@ class EditorViewModel(
         if (page.enhancement == mode) return
         updatePending(page.pageId) { it.copy(enhancement = mode) }
         schedulePreview(page.pageId)
+        processPage(page.pageId)
+    }
+
+    fun onRotationChanged(degrees: Float) {
+        val page = selectedPage() ?: return
+        val snapped = (degrees * 10f).roundToInt() / 10f
+        updatePending(page.pageId) { it.copy(rotationDegrees = snapped) }
+        processPage(page.pageId)
     }
 
     fun onResetCrop() {
@@ -302,6 +350,7 @@ class EditorViewModel(
             it.copy(quad = Quad.fullImage(it.sourcePreview.width, it.sourcePreview.height))
         }
         schedulePreview(page.pageId)
+        processPage(page.pageId)
     }
 
     private fun schedulePreview(pageId: String) {
@@ -321,13 +370,19 @@ class EditorViewModel(
         }
     }
 
-    // ---------------------------------------------------------------- accept
+    // ------------------------------------------------------------- processing
 
-    fun onAcceptPending() {
-        val page = selectedPage() ?: return
-        if (page.accepting || page.detecting) return
-        updatePending(page.pageId) { it.copy(accepting = true) }
-        acceptJobs[page.pageId] = viewModelScope.launch {
+    /**
+     * Warps/enhances the page and writes the result. The first run commits the
+     * page into the document; later runs update it in place.
+     */
+    private fun processPage(pageId: String, immediate: Boolean = false) {
+        processJobs[pageId]?.cancel()
+        processJobs[pageId] = viewModelScope.launch {
+            if (!immediate) delay(450)
+            val page = pendingPage(pageId) ?: return@launch
+            if (page.detecting) return@launch
+            updatePending(pageId) { it.copy(processing = true) }
             var full: Bitmap? = null
             var corrected: Bitmap? = null
             var enhanced: Bitmap? = null
@@ -342,7 +397,7 @@ class EditorViewModel(
                 val quadFull = CropGeometry.scaleQuad(page.quad, scaleX, scaleY)
                 if (!CropGeometry.validate(quadFull, full.width, full.height).isValid) {
                     emit(MESSAGE_INVALID_CROP)
-                    updatePending(page.pageId) { it.copy(accepting = false) }
+                    updatePending(pageId) { it.copy(processing = false) }
                     return@launch
                 }
 
@@ -350,33 +405,61 @@ class EditorViewModel(
                 enhanced = processor.enhance(corrected, page.enhancement)
                 if (enhanced !== corrected) corrected.recycle()
                 corrected = null
-
                 thumb = Bitmaps.thumbnail(enhanced, THUMB_DIM)
-                val sourceTarget = fileStore.sourceFile(documentId, page.pageId)
-                sourceTarget.parentFile?.mkdirs()
-                check(page.sourceFile.copyTo(sourceTarget, overwrite = true).length() > 0L)
-                fileStore.writeProcessed(documentId, page.pageId, enhanced)
-                fileStore.writeThumbnail(documentId, page.pageId, thumb)
 
-                repository.insertPage(
-                    documentId = documentId,
-                    pageId = page.pageId,
-                    sourcePath = sourceTarget.absolutePath,
-                    processedPath = fileStore.processedFile(documentId, page.pageId).absolutePath,
-                    thumbnailPath = fileStore.thumbnailFile(documentId, page.pageId).absolutePath,
-                    width = enhanced.width,
-                    height = enhanced.height,
-                    enhancement = page.enhancement
+                val sourceTarget = fileStore.sourceFile(documentId, pageId)
+                sourceTarget.parentFile?.mkdirs()
+                if (!sourceTarget.exists() || sourceTarget.length() == 0L) {
+                    check(page.sourceFile.copyTo(sourceTarget, overwrite = true).length() > 0L)
+                }
+                fileStore.writeProcessed(documentId, pageId, enhanced)
+                fileStore.writeThumbnail(documentId, pageId, thumb)
+
+                if (!page.committed) {
+                    repository.insertPage(
+                        documentId = documentId,
+                        pageId = pageId,
+                        sourcePath = sourceTarget.absolutePath,
+                        processedPath = fileStore.processedFile(documentId, pageId).absolutePath,
+                        thumbnailPath = fileStore.thumbnailFile(documentId, pageId).absolutePath,
+                        width = enhanced.width,
+                        height = enhanced.height,
+                        enhancement = page.enhancement,
+                        rotationDegrees = page.rotationDegrees,
+                        crop = page.normalizedQuad()
+                    )
+                    updatePending(pageId) { it.copy(committed = true) }
+                } else {
+                    repository.updatePageImage(
+                        pageId = pageId,
+                        processedPath = fileStore.processedFile(documentId, pageId).absolutePath,
+                        thumbnailPath = fileStore.thumbnailFile(documentId, pageId).absolutePath,
+                        width = enhanced.width,
+                        height = enhanced.height,
+                        enhancement = page.enhancement,
+                        rotationDegrees = page.rotationDegrees,
+                        crop = page.normalizedQuad()
+                    )
+                }
+
+                // Strip preview reflects the crop and rotation.
+                val stripBitmap = Bitmaps.rotate(
+                    thumb.copy(Bitmap.Config.ARGB_8888, false),
+                    page.rotationDegrees
                 )
-                page.sourceFile.delete()
-                emit(MESSAGE_PAGE_ADDED)
-                discardPending(page.pageId)
+                updatePending(pageId) { it.copy(stripPreview = stripBitmap, processing = false) }
+
+                // OCR runs automatically; the OCR screen can remove it.
+                val ocrBitmap = Bitmaps.rotate(
+                    enhanced.copy(Bitmap.Config.ARGB_8888, false),
+                    page.rotationDegrees
+                )
+                launchOcr(pageId, ocrBitmap)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.w(TAG, "Failed to add page: ${e.javaClass.simpleName}")
-                fileStore.deletePageFiles(documentId, page.pageId)
-                updatePending(page.pageId) { it.copy(accepting = false) }
+                android.util.Log.w(TAG, "Page processing failed: ${e.javaClass.simpleName}")
+                updatePending(pageId) { it.copy(processing = false) }
                 emit(MESSAGE_PAGE_FAILED)
             } finally {
                 full?.recycle()
@@ -387,9 +470,34 @@ class EditorViewModel(
         }
     }
 
+    // ------------------------------------------------------------------- OCR
+
+    private fun launchOcr(pageId: String, bitmap: Bitmap) {
+        ocrJobs[pageId]?.cancel()
+        ocrJobs[pageId] = viewModelScope.launch {
+            try {
+                repository.updateOcr(pageId, null, OcrStatus.RUNNING)
+                val result = ocrEngine.recognize(bitmap)
+                if (!isActive) return@launch
+                when {
+                    result == null -> repository.updateOcr(pageId, null, OcrStatus.FAILED)
+                    result.text.isBlank() -> repository.updateOcr(pageId, null, OcrStatus.EMPTY)
+                    else -> repository.updateOcr(pageId, result.text, OcrStatus.DONE)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "OCR failed: ${e.javaClass.simpleName}")
+                runCatching { repository.updateOcr(pageId, null, OcrStatus.FAILED) }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
     // ------------------------------------------------------------ page edits
 
-    fun rotatePage(pageId: String, deltaDegrees: Int) {
+    fun rotatePage(pageId: String, deltaDegrees: Float) {
         viewModelScope.launch { repository.rotatePage(pageId, deltaDegrees) }
     }
 
@@ -431,8 +539,7 @@ class EditorViewModel(
         const val MESSAGE_IMPORT_FAILED = "Could not read the selected image."
         const val MESSAGE_NO_DETECTION = "No page edges detected. Adjust the corners manually."
         const val MESSAGE_INVALID_CROP = "The crop area is invalid. Adjust the corners."
-        const val MESSAGE_PAGE_ADDED = "Page added to the document."
-        const val MESSAGE_PAGE_FAILED = "Could not add the page. Your source image was kept."
+        const val MESSAGE_PAGE_FAILED = "Could not process the page. Try adjusting the corners."
         const val MESSAGE_PAGE_LIMIT = "Up to $MAX_PENDING_PAGES images can be reviewed at once."
     }
 }

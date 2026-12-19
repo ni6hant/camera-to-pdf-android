@@ -144,10 +144,12 @@ class RoomRepositoryTest {
     fun rotationIsPersistedModulo360() = runBlocking {
         val docId = createDoc()
         val ids = addPages(docId, 1)
-        repository.rotatePage(ids[0], -90)
-        assertEquals(270, repository.getPage(ids[0])?.rotationDegrees)
-        repository.rotatePage(ids[0], 180)
-        assertEquals(90, repository.getPage(ids[0])?.rotationDegrees)
+        repository.rotatePage(ids[0], -90f)
+        assertEquals(270f, repository.getPage(ids[0])?.rotationDegrees ?: -1f, 0.01f)
+        repository.rotatePage(ids[0], 180f)
+        assertEquals(90f, repository.getPage(ids[0])?.rotationDegrees ?: -1f, 0.01f)
+        repository.rotatePage(ids[0], 0.1f)
+        assertEquals(90.1f, repository.getPage(ids[0])?.rotationDegrees ?: -1f, 0.01f)
     }
 
     @Test

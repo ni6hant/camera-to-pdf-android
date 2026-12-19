@@ -38,6 +38,11 @@ class OcrViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    /** Removes recognized text from a page (OCR stays off until re-run). */
+    fun remove(pageId: String) {
+        viewModelScope.launch { repository.updateOcr(pageId, null, OcrStatus.NONE) }
+    }
+
     fun runAll() {
         if (_running.value) return
         viewModelScope.launch {
@@ -51,7 +56,7 @@ class OcrViewModel(
                     try {
                         val bitmap = withContext(Dispatchers.IO) {
                             Bitmaps.decodeFile(File(page.processedPath), 2000)?.let { decoded ->
-                                if (page.rotationDegrees % 360 != 0) {
+                                if (page.rotationDegrees % 360f != 0f) {
                                     Bitmaps.rotate(decoded, page.rotationDegrees)
                                 } else {
                                     decoded

@@ -116,7 +116,8 @@ fun OcrScreen(viewModel: OcrViewModel, onBack: () -> Unit) {
                         onCopy = { text ->
                             clipboard.setText(AnnotatedString(text))
                         },
-                        onShare = { text -> PdfShare.shareText(context, text) }
+                        onShare = { text -> PdfShare.shareText(context, text) },
+                        onRemove = { viewModel.remove(page.id) }
                     )
                 }
             }
@@ -129,7 +130,8 @@ private fun OcrPageCard(
     page: Page,
     index: Int,
     onCopy: (String) -> Unit,
-    onShare: (String) -> Unit
+    onShare: (String) -> Unit,
+    onRemove: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
@@ -169,7 +171,11 @@ private fun OcrPageCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { onCopy(text) }) { Text(stringResource(R.string.copy)) }
                     TextButton(onClick = { onShare(text) }) { Text(stringResource(R.string.share)) }
+                    TextButton(onClick = onRemove) { Text("Remove OCR") }
                 }
+            }
+            if (text.isNullOrBlank() && page.ocrStatus != OcrStatus.NONE) {
+                TextButton(onClick = onRemove) { Text("Remove OCR") }
             }
         }
     }
