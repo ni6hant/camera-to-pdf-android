@@ -78,6 +78,9 @@ camera-to-pdf/
 │       └── androidTest/         # device/instrumentation tests
 ├── gradle/                      # version catalog + wrapper properties
 ├── gradlew.bat                  # Windows Gradle wrapper entry point
+├── store/                       # Play Store icon, feature graphic, screenshots, listing copy
+├── icon.png                     # 1024x1024 source app icon
+├── version.properties           # versionCode / versionName (single source of truth)
 ├── README.md
 ├── SRS.md
 ├── ARCHITECTURE.md
@@ -173,19 +176,6 @@ The debug APK is produced at `app\build\outputs\apk\debug\app-debug.apk` (about 
 
 Signing credentials are read from `keystore.properties` (git-ignored - never commit it). The keystore itself (`keystore.jks`), alias and passwords must be backed up securely; losing them means you can never update the Play listing.
 
-**Versioning:** `version.properties` is the single source of truth. **Every Play Store upload must increase `versionCode`** (Play rejects a reused code) and should update `versionName`.
-
-| versionCode | versionName | Notes |
-|---:|---|---|
-| 2 | 1.1.0 | First signed release: multi-script OCR, auto-commit page review, rotation controls, export quality/target sliders |
-
-Current values (edit `version.properties` before each store build):
-
-```properties
-versionCode=2
-versionName=1.1.0
-```
-
 Build the signed artifacts:
 
 ```powershell
@@ -205,10 +195,38 @@ Verify a signature (APK):
 
 Release builds are minified with R8; if a library breaks at runtime only in release, add the needed keep rules to `app\proguard-rules.pro`.
 
+## Versions
+
+`version.properties` is the single source of truth. **Every Play Store upload must increase `versionCode`** (Play rejects a reused code) and should update `versionName`.
+
+| versionCode | versionName | Notes |
+|---:|---|---|
+| 2 | 1.1.0 | First Play Store release: multi-script OCR, auto-commit page review, rotation controls, export quality/target sliders, locale-stable 12-hour default file name |
+
+Current values (edit `version.properties` before each store build):
+
+```properties
+versionCode=2
+versionName=1.1.0
+```
+
+## Play Store assets
+
+Store-ready assets live under `store/`:
+
+| Asset | File | Spec |
+|---|---|---|
+| App icon | `store/play-store-icon-512.png` | 512x512, 32-bit PNG with alpha |
+| Feature graphic | `store/feature-graphic-1024x500.png` | 1024x500, 24-bit PNG |
+| Phone screenshots | `store/screenshots/phone/01-*.png` ... `07-*.png` | 1080x1920 (9:16), 24-bit RGB PNG; 7 images |
+| Listing copy | `store/listing.md` | App name, short description (<=80 chars), full description (<=4000 chars) |
+
+Launcher icons are generated from the root `icon.png` source: adaptive foreground PNGs in `res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher_foreground.png`, the `#EFE4B0` background in `res/values/colors.xml`, and the adaptive icon XML in `res/mipmap-anydpi-v26/`.
+
 ### Verified results (2026-12-19)
 
-- `.\gradlew.bat test` - 72 unit tests, 0 failures.
+- `.\gradlew.bat test` - 82 unit tests, 0 failures.
 - `.\gradlew.bat assembleDebug` - BUILD SUCCESSFUL.
 - `.\gradlew.bat lint` - BUILD SUCCESSFUL (no errors; version-update/style warnings only).
-- `.\gradlew.bat connectedDebugAndroidTest` - 26/26 tests passed on M2101K6P (Android 16).
+- `.\gradlew.bat connectedDebugAndroidTest` - 27/27 tests passed on M2101K6P (Android 16), including a real two-finger pinch-zoom Compose UI test.
 - Manual device smoke tests: system-camera capture; gallery import; multi-page review with per-page X/+, reordering, 0.1° rotation and automatic OCR; Devanagari OCR on a Hindi fixture; export with exact size, target-size fit, page navigation and pinch preview; PDF opened in the system PDF viewer; draft reopened after force-stop/relaunch.
