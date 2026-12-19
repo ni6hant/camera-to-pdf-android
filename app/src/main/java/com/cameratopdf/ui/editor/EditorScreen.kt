@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -602,6 +603,23 @@ private fun MultiPageReview(
             }
 
             Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { onRotation(page.rotationDegrees - 90f); showResult = true }) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = "Rotate 90° left",
+                        modifier = Modifier.graphicsLayer { scaleX = -1f }
+                    )
+                }
+                Spacer(Modifier.width(24.dp))
+                IconButton(onClick = { onRotation(page.rotationDegrees + 90f); showResult = true }) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Rotate 90° right")
+                }
+            }
             Text(
                 text = if (page.detected) {
                     stringResource(R.string.detected_ok)
@@ -655,13 +673,11 @@ private fun MultiPageReview(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        RotationStepButton("-90°") { onRotation(page.rotationDegrees - 90f); showResult = true }
                         RotationStepButton("-1°") { onRotation(page.rotationDegrees - 1f); showResult = true }
                         RotationStepButton("-0.1°") { onRotation(page.rotationDegrees - 0.1f); showResult = true }
                         RotationStepButton("+0.1°") { onRotation(page.rotationDegrees + 0.1f); showResult = true }
                         RotationStepButton("+1°") { onRotation(page.rotationDegrees + 1f); showResult = true }
-                        RotationStepButton("+90°") { onRotation(page.rotationDegrees + 90f); showResult = true }
-                        RotationStepButton("0°") { onRotation(0f); showResult = true }
+                        RotationStepButton("Reset") { onRotation(0f); showResult = true }
                     }
                 }
             }
