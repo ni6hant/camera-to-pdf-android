@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -69,6 +71,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cameratopdf.R
@@ -275,6 +278,21 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
             }
             var zoom by remember { mutableStateOf(1f) }
             var pan by remember { mutableStateOf(Offset.Zero) }
+            var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+            val latestPreview by rememberUpdatedState(preview)
+
+            // Keeps the page from being panned out of view: translation is
+            // bounded by the overflow of the scaled page over the viewport.
+            fun clampedPan(candidate: Offset, zoomValue: Float): Offset {
+                val bitmap = latestPreview ?: return Offset.Zero
+                if (viewportSize.width == 0 || viewportSize.height == 0) return candidate
+                val maxX = ((bitmap.width * zoomValue - viewportSize.width) / 2f).coerceAtLeast(0f)
+                val maxY = ((bitmap.height * zoomValue - viewportSize.height) / 2f).coerceAtLeast(0f)
+                return Offset(
+                    candidate.x.coerceIn(-maxX, maxX),
+                    candidate.y.coerceIn(-maxY, maxY)
+                )
+            }
 
             val previewBusy = previewLoading ||
                 sizeEstimate is SizeEstimate.Calculating ||
@@ -283,6 +301,7 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(280.dp)
+                    .onSizeChanged { viewportSize = it }
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     // Self-contained gesture handler: it consumes its own
@@ -309,8 +328,9 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                                 if (pastSlop) {
                                     if (zoomChange != 1f) {
                                         zoom = (zoom * zoomChange).coerceIn(0.5f, 12f)
+                                        pan = clampedPan(pan, zoom)
                                     }
-                                    pan += panChange
+                                    pan = clampedPan(pan + panChange, zoom)
                                     event.changes.forEach { it.consume() }
                                 }
                             } while (event.changes.any { it.pressed })
