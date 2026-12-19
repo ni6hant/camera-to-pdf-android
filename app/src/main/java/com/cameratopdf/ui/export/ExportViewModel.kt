@@ -12,7 +12,7 @@ import com.cameratopdf.core.model.ExportSettings
 import com.cameratopdf.core.model.ImageQuality
 import com.cameratopdf.core.model.Page
 import com.cameratopdf.core.model.PageSizeOption
-import com.cameratopdf.core.validation.FilenameValidator
+import com.cameratopdf.core.validation.ExportNaming
 import com.cameratopdf.core.validation.QualityFitter
 import com.cameratopdf.data.repository.DocumentRepository
 import com.cameratopdf.processing.pdf.CountingOutputStream
@@ -114,7 +114,11 @@ class ExportViewModel(
     init {
         viewModelScope.launch {
             repository.observeDocument(documentId).first()?.let { doc ->
-                _settings.update { it.copy(fileName = FilenameValidator.sanitize(doc.title)) }
+                // Locale-stable, 12-hour default name based on when the
+                // document was created (stable across re-exports).
+                _settings.update {
+                    it.copy(fileName = ExportNaming.defaultPdfName(doc.createdAt))
+                }
             }
         }
         viewModelScope.launch {
