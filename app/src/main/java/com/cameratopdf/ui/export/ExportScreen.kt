@@ -4,8 +4,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +77,7 @@ import com.cameratopdf.core.validation.ExportSettingsValidator
 import com.cameratopdf.core.validation.FilenameValidator
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -272,10 +275,6 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
             }
             var zoom by remember { mutableStateOf(1f) }
             var pan by remember { mutableStateOf(Offset.Zero) }
-            val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-                zoom = (zoom * zoomChange).coerceIn(0.25f, 5f)
-                pan += panChange
-            }
 
             val previewBusy = previewLoading ||
                 sizeEstimate is SizeEstimate.Calculating ||
@@ -286,19 +285,37 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                     .height(280.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    // Claim two-finger events at the Initial pass so the parent
-                    // vertical scroll cannot steal the pinch gesture.
+                    // Self-contained gesture handler: it consumes its own
+                    // drags so the parent scroll cannot steal them, and it
+                    // does not cancel on already-consumed events the way
+                    // detectTransformGestures does.
                     .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.changes.count { it.pressed } > 1) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var pastSlop = false
+                            do {
+                                val event = awaitPointerEvent()
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                if (!pastSlop) {
+                                    val zoomMotion = abs(1f - zoomChange) * minOf(size.width, size.height)
+                                    val panMotion = panChange.getDistance()
+                                    if (zoomMotion > viewConfiguration.touchSlop ||
+                                        panMotion > viewConfiguration.touchSlop
+                                    ) {
+                                        pastSlop = true
+                                    }
+                                }
+                                if (pastSlop) {
+                                    if (zoomChange != 1f) {
+                                        zoom = (zoom * zoomChange).coerceIn(0.5f, 12f)
+                                    }
+                                    pan += panChange
                                     event.changes.forEach { it.consume() }
                                 }
-                            }
+                            } while (event.changes.any { it.pressed })
                         }
                     }
-                    .transformable(transformState)
             ) {
                 val current = preview
                 if (current != null) {
@@ -308,16 +325,17 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                         modifier = Modifier
                             .align(Alignment.Center)
                             .graphicsLayer {
+                                // True magnification of the rendered page.
+                                scaleX = zoom
+                                scaleY = zoom
                                 translationX = pan.x
                                 translationY = pan.y
                             }
                             .alpha(if (previewBusy) 0.35f else 1f)
                             .size(
-                                width = with(density) { (current.width * zoom).toDp() },
-                                height = with(density) { (current.height * zoom).toDp() }
+                                width = with(density) { current.width.toFloat().toDp() },
+                                height = with(density) { current.height.toFloat().toDp() }
                             ),
-                        // Scales with the layout box: this is a real zoom, not
-                        // just a crop of the original pixels.
                         contentScale = ContentScale.FillBounds
                     )
                 }
@@ -326,7 +344,7 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 }
             }
             Text(
-                "Pinch to zoom, drag to pan.",
+                "Pinch to zoom (up to 12x), drag to pan.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
