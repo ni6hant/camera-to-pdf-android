@@ -318,24 +318,6 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                     Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Next page")
                 }
             }
-            var zoom by remember { mutableStateOf(1f) }
-            var pan by remember { mutableStateOf(Offset.Zero) }
-            var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-            val latestPreview by rememberUpdatedState(preview)
-
-            // Keeps the page from being panned out of view: translation is
-            // bounded by the overflow of the scaled page over the viewport.
-            fun clampedPan(candidate: Offset, zoomValue: Float): Offset {
-                val bitmap = latestPreview ?: return Offset.Zero
-                if (viewportSize.width == 0 || viewportSize.height == 0) return candidate
-                val maxX = ((bitmap.width * zoomValue - viewportSize.width) / 2f).coerceAtLeast(0f)
-                val maxY = ((bitmap.height * zoomValue - viewportSize.height) / 2f).coerceAtLeast(0f)
-                return Offset(
-                    candidate.x.coerceIn(-maxX, maxX),
-                    candidate.y.coerceIn(-maxY, maxY)
-                )
-            }
-
             val previewBusy = previewLoading ||
                 sizeEstimate is SizeEstimate.Calculating ||
                 fitting
@@ -343,62 +325,17 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(280.dp)
-                    .onSizeChanged { viewportSize = it }
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    // Self-contained gesture handler: it consumes its own
-                    // drags so the parent scroll cannot steal them, and it
-                    // does not cancel on already-consumed events the way
-                    // detectTransformGestures does.
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            var pastSlop = false
-                            do {
-                                val event = awaitPointerEvent()
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-                                if (!pastSlop) {
-                                    val zoomMotion = abs(1f - zoomChange) * minOf(size.width, size.height)
-                                    val panMotion = panChange.getDistance()
-                                    if (zoomMotion > viewConfiguration.touchSlop ||
-                                        panMotion > viewConfiguration.touchSlop
-                                    ) {
-                                        pastSlop = true
-                                    }
-                                }
-                                if (pastSlop) {
-                                    if (zoomChange != 1f) {
-                                        zoom = (zoom * zoomChange).coerceIn(0.5f, 12f)
-                                        pan = clampedPan(pan, zoom)
-                                    }
-                                    pan = clampedPan(pan + panChange, zoom)
-                                    event.changes.forEach { it.consume() }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
             ) {
                 val current = preview
                 if (current != null) {
-                    Image(
+                    com.cameratopdf.ui.components.ZoomablePreview(
                         bitmap = remember(current) { current.asImageBitmap() },
                         contentDescription = "PDF page preview",
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .graphicsLayer {
-                                // True magnification of the rendered page.
-                                scaleX = zoom
-                                scaleY = zoom
-                                translationX = pan.x
-                                translationY = pan.y
-                            }
+                            .fillMaxSize()
                             .alpha(if (previewBusy) 0.35f else 1f)
-                            .size(
-                                width = with(density) { current.width.toFloat().toDp() },
-                                height = with(density) { current.height.toFloat().toDp() }
-                            ),
-                        contentScale = ContentScale.FillBounds
                     )
                 }
                 if (previewBusy || current == null) {
