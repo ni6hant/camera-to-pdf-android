@@ -1,5 +1,6 @@
 package com.cameratopdf.ui.ocr
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,11 +11,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cameratopdf.R
 import com.cameratopdf.core.model.OcrStatus
 import com.cameratopdf.core.model.Page
+import com.cameratopdf.core.ocr.OcrScript
 import com.cameratopdf.ui.export.PdfShare
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,6 +48,7 @@ fun OcrScreen(viewModel: OcrViewModel, onBack: () -> Unit) {
     val running by viewModel.running.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val scriptOverride by viewModel.scriptOverride.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -72,7 +77,25 @@ fun OcrScreen(viewModel: OcrViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = scriptOverride == null,
+                    onClick = { viewModel.setScriptOverride(null) },
+                    label = { Text("Auto") }
+                )
+                OcrScript.entries.forEach { script ->
+                    FilterChip(
+                        selected = scriptOverride == script,
+                        onClick = { viewModel.setScriptOverride(script) },
+                        label = { Text(script.displayName) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = viewModel::runAll, enabled = !running && pages.isNotEmpty()) {
                     Text(stringResource(R.string.run_ocr))

@@ -6,9 +6,10 @@ import androidx.room.Room
 import com.cameratopdf.core.storage.FileStore
 import com.cameratopdf.data.db.AppDatabase
 import com.cameratopdf.data.repository.DocumentRepository
+import com.cameratopdf.data.settings.SettingsRepository
 import com.cameratopdf.processing.DefaultDocumentImageProcessor
 import com.cameratopdf.processing.DocumentImageProcessor
-import com.cameratopdf.processing.ocr.MlKitOcrEngine
+import com.cameratopdf.processing.ocr.MultiScriptOcrEngine
 import com.cameratopdf.processing.ocr.OcrEngine
 import com.cameratopdf.processing.pdf.PdfExporter
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +39,9 @@ class AppContainer(context: Context) {
 
     val processor: DocumentImageProcessor = DefaultDocumentImageProcessor()
 
-    val ocrEngine: OcrEngine = MlKitOcrEngine()
+    val settingsRepository = SettingsRepository(appContext)
+
+    val ocrEngine: OcrEngine = MultiScriptOcrEngine(settingsRepository)
 
     val pdfExporter = PdfExporter()
 

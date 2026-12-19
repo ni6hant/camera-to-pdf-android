@@ -28,6 +28,7 @@ import java.util.Locale
 object Routes {
     const val HOME = "home"
     const val LIBRARY = "library"
+    const val SETTINGS = "settings"
     const val ARG_DOCUMENT_ID = "documentId"
     const val EDITOR = "editor/{$ARG_DOCUMENT_ID}"
     const val EXPORT = "export/{$ARG_DOCUMENT_ID}"
@@ -84,6 +85,12 @@ fun libraryFactory(container: AppContainer) = viewModelFactory {
     }
 }
 
+fun settingsFactory(container: AppContainer) = viewModelFactory {
+    initializer {
+        com.cameratopdf.ui.settings.SettingsViewModel(container.settingsRepository)
+    }
+}
+
 @androidx.compose.runtime.Composable
 fun AppNavHost(container: AppContainer) {
     val navController = rememberNavController()
@@ -99,7 +106,17 @@ fun AppNavHost(container: AppContainer) {
                         navController.navigate(Routes.editor(id))
                     }
                 },
-                onOpenLibrary = { navController.navigate(Routes.LIBRARY) }
+                onOpenLibrary = { navController.navigate(Routes.LIBRARY) },
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+            )
+        }
+
+        composable(Routes.SETTINGS) {
+            val vm: com.cameratopdf.ui.settings.SettingsViewModel =
+                viewModel(factory = settingsFactory(container))
+            com.cameratopdf.ui.settings.SettingsScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() }
             )
         }
 

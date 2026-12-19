@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cameratopdf.core.model.OcrStatus
 import com.cameratopdf.core.model.Page
+import com.cameratopdf.core.ocr.OcrScript
 import com.cameratopdf.data.repository.DocumentRepository
 import com.cameratopdf.processing.Bitmaps
 import com.cameratopdf.processing.ocr.OcrEngine
@@ -38,6 +39,14 @@ class OcrViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    /** Forces a single recognizer for the next run; null means automatic. */
+    private val _scriptOverride = MutableStateFlow<OcrScript?>(null)
+    val scriptOverride: StateFlow<OcrScript?> = _scriptOverride
+
+    fun setScriptOverride(script: OcrScript?) {
+        _scriptOverride.value = script
+    }
+
     /** Removes recognized text from a page (OCR stays off until re-run). */
     fun remove(pageId: String) {
         viewModelScope.launch { repository.updateOcr(pageId, null, OcrStatus.NONE) }
@@ -67,7 +76,10 @@ class OcrViewModel(
                             repository.updateOcr(page.id, null, OcrStatus.FAILED)
                         } else {
                             try {
-                                val result = ocrEngine.recognize(bitmap)
+                                val result = ocrEngine.recognize(
+                                    bitmap,
+                                    _scriptOverride.value?.let { setOf(it) } ?: emptySet()
+                                )
                                 when {
                                     result == null -> repository.updateOcr(page.id, null, OcrStatus.FAILED)
                                     result.text.isBlank() -> repository.updateOcr(page.id, null, OcrStatus.EMPTY)
