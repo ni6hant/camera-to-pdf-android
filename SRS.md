@@ -206,3 +206,28 @@ The first usable release is accepted when:
 8. On-device OCR returns text for a supported-language sample.
 9. Failures do not crash the app or destroy source pages.
 10. Tests and remaining limitations are reported honestly.
+
+## 12. Implementation status (2026-12-19)
+
+Status of the requirements against the implemented Android app (`app/`, package `com.cameratopdf`). Requirement text above is unchanged.
+
+| Requirement group | Status | Notes |
+|---|---|---|
+| FR-001 capture | Implemented | Capture is delegated to the device camera app (`ACTION_IMAGE_CAPTURE`); no in-app preview (ADR-012). |
+| FR-002..FR-004 import, orientation, multi-page | Implemented | Photo Picker multi-import, EXIF normalization, staged in app-private storage. |
+| FR-005..FR-007 auto-detect, rectify, manual crop | Implemented | Multi-strategy detector with confidence; draggable corners with magnifier; detection is heuristic and can mis-crop on cluttered backgrounds. |
+| FR-008 rotation | Implemented | Arbitrary rotation in 0.1 degree steps, white-expanded bounds. |
+| FR-009 enhancement presets | Implemented | Original, Grayscale, Document. |
+| FR-010 brightness/contrast | **Not implemented** | Should-priority; not required for the release baseline. |
+| FR-011 preserve original | Implemented | Source image retained; pages are reprocessed from it. |
+| FR-012..FR-017 page management, naming, drafts | Implemented | Thumbnails, count, reorder, delete with confirmation, duplicate, rotate, rename, restart persistence. |
+| FR-018..FR-023 PDF export | Implemented | Ordered pages, Fit-to-image/A4/Letter, quality slider with exact measured size, target-size fit, SAF + share, progress/cancel, post-write verification. |
+| FR-024..FR-025 OCR text | Implemented | On-device, bundled Latin/Devanagari/Chinese/Japanese/Korean models; per-page text with copy/share/remove. |
+| FR-026 searchable PDF | **Not implemented** | Should-priority; no verified invisible text layer (ADR-008). Image-only PDF remains available. |
+| FR-027 disclose limitations | Implemented | OCR disclaimer and failure states; searchable PDF not claimed. |
+| FR-028..FR-030 UX, deletion, home actions | Implemented | Empty/loading/error states, confirmed deletion, home entry points. |
+| NFR-001..NFR-007 | Pass | Offline operation (no INTERNET permission), background processing, bounded decode, Android 16 device verified, testable boundaries, compression trade-off tested on device, drafts survive restart. |
+| NFR-008 accessibility | Partially verified | Content descriptions and touch targets are present; TalkBack was not exhaustively audited. |
+| NFR-009 no account/backend | Pass | No network permission, no backend. |
+
+Open questions from section 10 are resolved as built: OCR ships all five ML Kit scripts (Q-01); searchable PDF is treated as a non-blocking Should (Q-02); minSdk is 26 (Q-03); application ID is `com.cameratopdf` (Q-04).

@@ -14,11 +14,11 @@ flowchart TD
     UC --> PDF[PDF Export Interface]
     REPO --> ROOM[(Room metadata)]
     REPO --> FILES[App-private page files]
-    IMG --> CV[OpenCV pipeline]
+    IMG --> CV[Kotlin image pipeline]
     OCR --> ML[ML Kit Text Recognition]
     PDF --> WRITER[PDF writer adapter]
     WRITER --> SAF[Storage Access Framework URI]
-    CAM[CameraX] --> INGEST[Image Ingestion]
+    CAM[Device camera app] --> INGEST[Image Ingestion]
     PICKER[Photo Picker / SAF] --> INGEST
     INGEST --> REPO
 ```
@@ -29,9 +29,9 @@ flowchart TD
 |---|---|---|
 | Language | Kotlin | First-class Android support, null-safety, coroutines, concise domain models. Java remains interoperable but offers no advantage for this new app. |
 | UI | Jetpack Compose + Material 3 | Declarative state-driven UI and accessible Android components. Compose adds learning/build configuration but fits a new Kotlin app. |
-| Camera | CameraX | Android recommends CameraX for most new camera apps; lifecycle-aware and more device-compatible than hand-managed Camera2. Use Camera2 only if a measured device-specific need emerges. |
+| Camera | CameraX | Android recommends CameraX for most new camera apps; lifecycle-aware and more device-compatible than hand-managed Camera2. Use Camera2 only if a measured device-specific need emerges. **Superseded as built:** capture delegates to the device camera app (ADR-012). |
 | Gallery | Android Photo Picker; SAF fallback | User-selected access without broad media permissions. |
-| Perspective/image processing | OpenCV | Mature image operations, contour detection, polygon approximation, homography and warp perspective. Native dependency adds packaging/ABI and memory complexity; isolate behind interface. |
+| Perspective/image processing | OpenCV | Mature image operations, contour detection, polygon approximation, homography and warp perspective. Native dependency adds packaging/ABI and memory complexity; isolate behind interface. **As built:** pure-Kotlin pipeline behind the same interface (ADR-007). |
 | OCR | ML Kit Text Recognition | On-device OCR, no backend. Choose language-specific modules deliberately; model availability/download behaviour must be tested. |
 | Persistence | Room + app-private files | Room stores document/page metadata and ordering; binary images remain files to avoid large blobs in SQLite. |
 | PDF image-only | `android.graphics.pdf.PdfDocument` | Built-in raster-page PDF output without a heavy dependency. It is page-at-a-time and not thread-safe; export serially on a background dispatcher. |
@@ -44,6 +44,8 @@ flowchart TD
 ## 3. Scanner strategy
 
 ### Primary: custom CameraX + OpenCV workflow
+
+> **As built (2026-12):** capture goes through the device camera app (ADR-012), and the processing pipeline is pure Kotlin rather than OpenCV (ADR-007). The pipeline below still describes the implemented flow.
 
 The app owns the camera viewfinder, capture session, page review, page management, and editing UX. This is the best fit for a feature-rich app with custom page ordering and editing.
 
@@ -67,7 +69,7 @@ The Google Play services document scanner offers automatic capture, edge detecti
 
 ## 4. Component responsibilities and interfaces
 
-- **CaptureFeature:** CameraX preview/capture lifecycle; emits captured image URI/file.
+- **CaptureFeature:** Capture through the device camera app (`ACTION_IMAGE_CAPTURE`, ADR-012); emits captured image URI/file.
 - **ImportFeature:** Photo Picker/SAF selection; validates MIME, decode and dimensions.
 - **ImageIngestion:** Normalises orientation, copies source to app-private workspace, creates preview thumbnail.
 - **DocumentDomain:** Document/page entities, ordering, naming, lifecycle and validation.
@@ -165,7 +167,7 @@ If this is not completed, ship OCR text extraction separately and label PDFs as 
 
 - No backend or document upload in initial architecture.
 - Prefer Photo Picker and SAF to broad media permissions.
-- Request CAMERA only for the custom CameraX path.
+- Request no runtime camera permission: capture is delegated to the device camera app (ADR-012).
 - Avoid logging image bytes, OCR text, document names if sensitive, or absolute paths.
 - Validate external URIs and catch decoder exceptions.
 - Do not use `MANAGE_EXTERNAL_STORAGE`.
@@ -258,3 +260,7 @@ Rotation is stored per page as REAL degrees (0.1 resolution). At export/preview 
 ### ADR-011: Multi-script OCR with bundled models
 
 ML Kit recognizes scripts, not languages, so the app bundles the Latin, Devanagari, Chinese, Japanese and Korean recognizers (fully offline, no download step). `MultiScriptOcrEngine` runs recognizers sequentially, scores each result by script-character matching, keeps the best, and stops early when the first result is substantial (unless "recognize all" is enabled). The script set defaults from the device locale (Latin always enabled) and is configurable in the Text recognition settings screen. Adding the four extra scripts grew the universal debug APK by about 1.8 MB; ABI splits keep the per-device size lower.
+
+### ADR-012: Capture through the device camera app
+
+The in-app CameraX preview/capture was removed. Capture now uses `ACTION_IMAGE_CAPTURE` (ActivityResultContracts.TakePicture) with a FileProvider destination, so the OEM camera app applies its computational photography and the result returns directly into the scan review. Consequence: the app requests no runtime permissions at all (no CAMERA permission is declared), and there is no in-app torch/flash control - the camera app owns that UI. The photo is staged, EXIF-normalized, detected, and processed exactly like a gallery import. Trade-off: the app cannot frame/guide the capture itself, but photo quality is substantially better on most devices.

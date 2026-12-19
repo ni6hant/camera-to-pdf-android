@@ -1,5 +1,7 @@
 # Implementation Plan
 
+> **Historical plan.** The milestones below are the original delivery sequence. Choices that changed during implementation (system camera app instead of in-app CameraX, pure-Kotlin processing instead of OpenCV, multi-script OCR) are recorded in the execution report and "Current state" at the end of this document, and in `ARCHITECTURE.md` ADR-007..ADR-012.
+
 The sequence follows technical dependencies: establish a reproducible Windows build first, then the domain/file model, image pipeline, capture/import, editor, PDF, OCR, and hardening.
 
 ## Milestone 0 — Environment and repository reconnaissance
@@ -186,11 +188,11 @@ All phases were executed on the Windows/OpenCode workstation with the Gradle wra
 |---|---|---|
 | 0 - Discovery | Done | Empty Git repository (no commits), no Gradle project; SDK `C:\Android` (platforms 34/35/36), JDK 21, Gradle 8.10.2/8.11.1, device M2101K6P on Android 16. |
 | 1 - Foundation/navigation | Done | Compose + Material 3 shell, navigation, theme, error models. |
-| 2 - Capture/import | Done | CameraX preview/capture/torch, permission rationale, Photo Picker multi-import, EXIF normalization, private staging. |
+| 2 - Capture/import | Done | System camera app capture (in-app CameraX removed), Photo Picker multi-import, EXIF normalization, private staging. |
 | 3 - Scan processing | Done | Detection, perspective warp, draggable corners, reset/auto-detect, three enhancement presets with preview. |
 | 4 - Editor/persistence | Done | Room schema with page ordering, thumbnails, rotate/reorder/duplicate/delete, restart persistence, orphan cleanup. |
 | 5 - PDF/compression | Done | Fit/A4/Letter, three quality presets, SAF save, progress/cancel, post-write verification, open/share via content URIs. |
-| 6 - OCR | Partially done | ML Kit on-device extraction/copy/share implemented; searchable PDF layer deferred (ADR-008). |
+| 6 - OCR | Done except searchable PDF | ML Kit on-device extraction/copy/share for Latin, Devanagari, Chinese, Japanese and Korean; searchable PDF layer deferred (ADR-008). |
 | 7 - Polish | Done | Empty/error states, background processing, accessibility labels, privacy review, no network permission. |
 | 8 - Verification | Done | Unit, instrumentation and UI tests pass; device smoke tests performed; documentation updated. |
 
@@ -203,3 +205,11 @@ Verified commands: `.\gradlew.bat test` (47 passed), `.\gradlew.bat assembleDebu
 - Corner loupe fixed (flips below top corners, crosshair follows the clamped source window).
 - Export preview: page navigation, pinch zoom/pan replacing the +/- buttons, loading fade during measurement.
 - Verified: 61 unit tests, 25 device tests (including migration and arbitrary-rotation tests), plus manual device smoke tests.
+
+### Current state (2026-12-19)
+
+- Capture: device camera app only via ACTION_IMAGE_CAPTURE; no runtime permissions.
+- OCR: all five ML Kit script models bundled (Latin, Devanagari, Chinese, Japanese, Korean), locale-aware selection, per-page remove, script override, settings screen. Universal debug APK grew from ~57.4 MB to ~59.2 MB.
+- Review: auto-committed pages with strip previews, per-page X/+, reordering, in-image enhancement preview, 0.1 degree rotation, cancellable detection overlay and corner loupe.
+- Export: exact measured size, target-size fitting, page-navigable pinch-zoom preview with loading fade.
+- Verification totals: 72 unit tests (0 failures), 26/26 device tests, lint without errors.
