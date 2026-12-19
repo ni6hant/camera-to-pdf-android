@@ -124,9 +124,13 @@ fun CropOverlay(
             val corner = Offset(offsetX + cornerBitmap.x * scale, offsetY + cornerBitmap.y * scale)
             val radius = 56.dp.toPx()
             val gap = 28.dp.toPx()
+            // Prefer above the corner; flip below when there is no room so the
+            // loupe is never hidden under the finger.
+            val showAbove = corner.y - radius - gap >= 0f
+            val desiredY = if (showAbove) corner.y - radius - gap else corner.y + radius + gap
             val center = Offset(
                 corner.x.coerceIn(radius, size.width - radius),
-                (corner.y - radius - gap).coerceIn(radius, size.height - radius)
+                desiredY.coerceIn(radius, size.height - radius)
             )
             val zoom = 3f
             val srcHalf = (radius / (scale * zoom)).coerceAtLeast(4f)
@@ -159,10 +163,18 @@ fun CropOverlay(
             }
             drawCircle(Color.White, radius = radius, center = center, style = Stroke(3.dp.toPx()))
             drawCircle(handleColor, radius = radius, center = center, style = Stroke(1.5.dp.toPx()))
-            // Crosshair marking the exact corner.
+            // Crosshair at the corner's actual position inside the loupe. The
+            // sampled source rect is clamped near image edges, so the corner is
+            // not always at the loupe center - the crosshair must follow it.
+            val fractionX = ((cornerBitmap.x - sx) / srcSize).coerceIn(0f, 1f)
+            val fractionY = ((cornerBitmap.y - sy) / srcSize).coerceIn(0f, 1f)
+            val cross = Offset(
+                dstOffset.x + fractionX * dstSize.width,
+                dstOffset.y + fractionY * dstSize.height
+            )
             val arm = 13.dp.toPx()
-            drawLine(handleColor, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), strokeWidth = 2.dp.toPx())
-            drawLine(handleColor, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), strokeWidth = 2.dp.toPx())
+            drawLine(handleColor, Offset(cross.x - arm, cross.y), Offset(cross.x + arm, cross.y), strokeWidth = 2.dp.toPx())
+            drawLine(handleColor, Offset(cross.x, cross.y - arm), Offset(cross.x, cross.y + arm), strokeWidth = 2.dp.toPx())
         }
     }
 }

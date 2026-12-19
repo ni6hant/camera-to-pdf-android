@@ -266,27 +266,6 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 zoom = (zoom * zoomChange).coerceIn(0.25f, 5f)
                 pan += panChange
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    onClick = { zoom = (zoom / 1.5f).coerceAtLeast(0.25f) },
-                    modifier = Modifier.size(width = 64.dp, height = 40.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
-                ) { Text("−") }
-                Text(
-                    "${(zoom * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-                OutlinedButton(
-                    onClick = { zoom = (zoom * 1.5f).coerceAtMost(5f) },
-                    modifier = Modifier.size(width = 64.dp, height = 40.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
-                ) { Text("+") }
-                TextButton(onClick = {
-                    zoom = 1f
-                    pan = Offset.Zero
-                }) { Text("Reset") }
-            }
 
             val previewBusy = previewLoading ||
                 sizeEstimate is SizeEstimate.Calculating ||
@@ -315,17 +294,17 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                                 width = with(density) { (current.width * zoom).toDp() },
                                 height = with(density) { (current.height * zoom).toDp() }
                             ),
-                        contentScale = ContentScale.None
+                        // Scales with the layout box: this is a real zoom, not
+                        // just a crop of the original pixels.
+                        contentScale = ContentScale.FillBounds
                     )
                 }
-                if (previewBusy) {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
-                } else if (current == null) {
+                if (previewBusy || current == null) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 }
             }
             Text(
-                "Pinch or drag to pan; + / − to zoom.",
+                "Pinch to zoom, drag to pan.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
