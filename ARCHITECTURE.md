@@ -246,3 +246,11 @@ SRS FR-052 is a SHOULD. Android `PdfDocument` exposes no dependable API for an i
 | CameraX | 1.4.1 |
 | ML Kit text recognition | 16.0.1 (bundled Latin model, on-device) |
 | JDK | 21 (Temurin 21.0.10+7) |
+
+### ADR-009: Pages are committed on import and reprocessed in place
+
+The review flow has no confirm/discard step. Each imported or captured page is detected once, then processed and inserted into the document immediately. Later crop, enhancement or rotation changes reprocess the page from its preserved source image and update the row/files in place. The normalized crop quad and float rotation are stored in Room (schema 2), so the document is always durable and a page can be regenerated at any time. The review strip shows the cropped result and supports removal and addition per page.
+
+### ADR-010: Arbitrary rotation is stored, not baked
+
+Rotation is stored per page as REAL degrees (0.1 resolution). At export/preview the page bitmap is rotated with an expanded bounding box and white fill, so no content is ever cut. Thumbnails display the rotation visually; the PDF renderer applies it to the actual page.

@@ -195,3 +195,11 @@ All phases were executed on the Windows/OpenCode workstation with the Gradle wra
 | 8 - Verification | Done | Unit, instrumentation and UI tests pass; device smoke tests performed; documentation updated. |
 
 Verified commands: `.\gradlew.bat test` (47 passed), `.\gradlew.bat assembleDebug`, `.\gradlew.bat lint`, `.\gradlew.bat connectedDebugAndroidTest` (20/20 on device).
+
+### Follow-up iteration (2026-12-19)
+
+- Review reworked to auto-commit pages: top strip with cropped live previews, per-page remove/add, reordering, 0.1° rotation slider, automatic OCR with per-page removal.
+- Room schema v2 (float rotation, persisted normalized crop) with a tested 1→2 migration.
+- Corner loupe fixed (flips below top corners, crosshair follows the clamped source window).
+- Export preview: page navigation, pinch zoom/pan replacing the +/- buttons, loading fade during measurement.
+- Verified: 61 unit tests, 25 device tests (including migration and arbitrary-rotation tests), plus manual device smoke tests.
