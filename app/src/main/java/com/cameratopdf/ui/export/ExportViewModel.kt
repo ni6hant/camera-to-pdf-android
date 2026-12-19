@@ -168,7 +168,7 @@ class ExportViewModel(
             try {
                 val pageList = repository.getPages(documentId)
                 if (pageList.isEmpty()) return@launch
-                val inputs = pageList.map { PdfPageInput(it.processedPath, it.rotationDegrees) }
+                val inputs = pageList.map { PdfPageInput(it.processedPath, 0f) }
                 val target = (_targetSizeKb.value ?: return@launch) * 1024L
                 val pageSize = _settings.value.pageSize
                 val best = QualityFitter.fit(target, maxIterations = 5) { quality ->
@@ -211,7 +211,7 @@ class ExportViewModel(
             val snapshot = _settings.value
             val size = runCatching {
                 measurePdfSize(
-                    pageList.map { PdfPageInput(it.processedPath, it.rotationDegrees) },
+                    pageList.map { PdfPageInput(it.processedPath, 0f) },
                     snapshot
                 )
             }.getOrNull()
@@ -261,7 +261,7 @@ class ExportViewModel(
                 heavyWorkMutex.withLock {
                     runCatching {
                         exporter.renderPagePreview(
-                            PdfPageInput(page.processedPath, page.rotationDegrees),
+                            PdfPageInput(page.processedPath, 0f),
                             snapshot
                         )
                     }.getOrNull()
@@ -292,7 +292,7 @@ class ExportViewModel(
                     stream.use { out ->
                         exporter.export(
                             output = out,
-                            pages = pageList.map { PdfPageInput(it.processedPath, it.rotationDegrees) },
+                            pages = pageList.map { PdfPageInput(it.processedPath, 0f) },
                             settings = snapshot,
                             onProgress = { progress ->
                                 _exportState.value = ExportUiState.Exporting(progress * 0.95f)

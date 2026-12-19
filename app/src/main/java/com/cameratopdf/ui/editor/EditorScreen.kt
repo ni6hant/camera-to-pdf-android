@@ -1,5 +1,6 @@
 package com.cameratopdf.ui.editor
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -79,6 +80,8 @@ import com.cameratopdf.R
 import com.cameratopdf.core.model.EnhancementMode
 import com.cameratopdf.core.model.Page
 import com.cameratopdf.core.model.Quad
+import com.cameratopdf.core.validation.RotationMapping
+import com.cameratopdf.processing.Bitmaps
 import com.cameratopdf.ui.components.ConfirmDialog
 import com.cameratopdf.ui.components.CropOverlay
 import com.cameratopdf.ui.components.FileImage
@@ -565,8 +568,21 @@ private fun MultiPageReview(
                         Text("Adjust crop")
                     }
                 } else {
+                    // The quad is expressed in rotated space, so the editor
+                    // displays the rotated image.
+                    val cropBitmap = remember(page.sourcePreview, page.rotationDegrees) {
+                        val normalized = RotationMapping.normalized(page.rotationDegrees)
+                        if (normalized == 0f) {
+                            page.sourcePreview
+                        } else {
+                            Bitmaps.rotate(
+                                page.sourcePreview.copy(Bitmap.Config.ARGB_8888, false),
+                                normalized
+                            )
+                        }
+                    }
                     CropOverlay(
-                        bitmap = page.sourcePreview,
+                        bitmap = cropBitmap,
                         quad = page.quad,
                         onQuadChange = onQuadChange,
                         modifier = Modifier
@@ -755,7 +771,6 @@ private fun PageCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(6.dp),
-                    rotationDegrees = page.rotationDegrees,
                     maxDimension = 480
                 )
                 Surface(

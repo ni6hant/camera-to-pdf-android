@@ -13,6 +13,7 @@ import com.cameratopdf.core.model.Page
 import com.cameratopdf.core.model.Quad
 import com.cameratopdf.core.storage.FileStore
 import com.cameratopdf.core.validation.CropGeometry
+import com.cameratopdf.core.validation.RotationMapping
 import com.cameratopdf.data.repository.DocumentRepository
 import com.cameratopdf.processing.Bitmaps
 import com.cameratopdf.processing.DefaultDocumentImageProcessor
@@ -242,24 +243,21 @@ class EditorViewModel(
         }
     }
 
-    private fun PendingPage.normalizedQuad(): Quad = Quad(
-        com.cameratopdf.core.model.Vec2(
-            quad.topLeft.x / sourcePreview.width,
-            quad.topLeft.y / sourcePreview.height
-        ),
-        com.cameratopdf.core.model.Vec2(
-            quad.topRight.x / sourcePreview.width,
-            quad.topRight.y / sourcePreview.height
-        ),
-        com.cameratopdf.core.model.Vec2(
-            quad.bottomRight.x / sourcePreview.width,
-            quad.bottomRight.y / sourcePreview.height
-        ),
-        com.cameratopdf.core.model.Vec2(
-            quad.bottomLeft.x / sourcePreview.width,
-            quad.bottomLeft.y / sourcePreview.height
+    private fun PendingPage.normalizedQuad(): Quad {
+        val (width, height) = RotationMapping.rotatedSize(
+            sourcePreview.width,
+            sourcePreview.height,
+            rotationDegrees
         )
-    )
+        val w = width.toFloat()
+        val h = height.toFloat()
+        return Quad(
+            com.cameratopdf.core.model.Vec2(quad.topLeft.x / w, quad.topLeft.y / h),
+            com.cameratopdf.core.model.Vec2(quad.topRight.x / w, quad.topRight.y / h),
+            com.cameratopdf.core.model.Vec2(quad.bottomRight.x / w, quad.bottomRight.y / h),
+            com.cameratopdf.core.model.Vec2(quad.bottomLeft.x / w, quad.bottomLeft.y / h)
+        )
+    }
 
     private fun pendingPage(pageId: String): PendingPage? =
         local.value.pending.firstOrNull { it.pageId == pageId }
@@ -283,15 +281,33 @@ class EditorViewModel(
 
     // ------------------------------------------------------------- detection
 
+    /** Preview bitmap with the page rotation applied (may be the original). */
+    private fun rotatedPreview(page: PendingPage): Bitmap {
+        val normalized = RotationMapping.normalized(page.rotationDegrees)
+        return if (normalized == 0f) {
+            page.sourcePreview
+        } else {
+            Bitmaps.rotate(page.sourcePreview.copy(Bitmap.Config.ARGB_8888, false), normalized)
+        }
+    }
+
+    private fun rotatedPreviewSize(page: PendingPage): Pair<Int, Int> =
+        RotationMapping.rotatedSize(page.sourcePreview.width, page.sourcePreview.height, page.rotationDegrees)
+
     private fun runDetection(pageId: String) {
         detectJobs[pageId]?.cancel()
         detectJobs[pageId] = viewModelScope.launch {
             detectionMutex.withLock {
                 val page = pendingPage(pageId) ?: return@launch
-                val detection = runCatching { processor.detect(page.sourcePreview) }.getOrNull()
+                val rotated = rotatedPreview(page)
+                val detection = try {
+                    runCatching { processor.detect(rotated) }.getOrNull()
+                } finally {
+                    if (rotated !== page.sourcePreview) rotated.recycle()
+                }
                 if (!isActive) return@launch
-                val quad = detection?.quad
-                    ?: Quad.fullImage(page.sourcePreview.width, page.sourcePreview.height)
+                val (rotW, rotH) = rotatedPreviewSize(page)
+                val quad = detection?.quad ?: Quad.fullImage(rotW, rotH)
                 updatePending(pageId) {
                     it.copy(
                         quad = quad,
@@ -325,7 +341,8 @@ class EditorViewModel(
 
     fun onQuadChange(quad: Quad) {
         val page = selectedPage() ?: return
-        val clamped = CropGeometry.clampToBounds(quad, page.sourcePreview.width, page.sourcePreview.height)
+        val (rotW, rotH) = rotatedPreviewSize(page)
+        val clamped = CropGeometry.clampToBounds(quad, rotW, rotH)
         updatePending(page.pageId) { it.copy(quad = clamped) }
         schedulePreview(page.pageId)
         processPage(page.pageId)
@@ -342,7 +359,16 @@ class EditorViewModel(
     fun onRotationChanged(degrees: Float) {
         val page = selectedPage() ?: return
         val snapped = (degrees * 10f).roundToInt() / 10f
-        updatePending(page.pageId) { it.copy(rotationDegrees = snapped) }
+        if (snapped == page.rotationDegrees) return
+        // The quad lives in rotated space, so re-express it for the new angle.
+        val remapped = RotationMapping.remapQuad(
+            page.quad,
+            page.sourcePreview.width,
+            page.sourcePreview.height,
+            page.rotationDegrees,
+            snapped
+        )
+        updatePending(page.pageId) { it.copy(rotationDegrees = snapped, quad = remapped) }
         // Central preview reflects the rotation immediately.
         schedulePreview(page.pageId)
         // Re-run detection once the user stops adjusting.
@@ -362,8 +388,9 @@ class EditorViewModel(
 
     fun onResetCrop() {
         val page = selectedPage() ?: return
+        val (rotW, rotH) = rotatedPreviewSize(page)
         updatePending(page.pageId) {
-            it.copy(quad = Quad.fullImage(it.sourcePreview.width, it.sourcePreview.height))
+            it.copy(quad = Quad.fullImage(rotW, rotH))
         }
         schedulePreview(page.pageId)
         processPage(page.pageId)
@@ -375,13 +402,13 @@ class EditorViewModel(
             delay(220)
             val page = pendingPage(pageId) ?: return@launch
             updatePending(pageId) { it.copy(previewing = true) }
-            val preview = runCatching {
-                processor.preview(page.sourcePreview, page.quad, page.enhancement, PREVIEW_MAX_DIM)
-            }.getOrNull()
-            // Rotation is applied after the warp so the preview matches the
-            // final page (expanded bounds, white fill).
-            val rotated = preview?.let { bitmap ->
-                Bitmaps.rotate(bitmap, page.rotationDegrees)
+            val rotated = rotatedPreview(page)
+            val preview = try {
+                runCatching {
+                    processor.preview(rotated, page.quad, page.enhancement, PREVIEW_MAX_DIM)
+                }.getOrNull()
+            } finally {
+                if (rotated !== page.sourcePreview) rotated.recycle()
             }
             if (!isActive) return@launch
             val current = pendingPage(pageId) ?: return@launch
@@ -389,7 +416,7 @@ class EditorViewModel(
                 current.enhancement == page.enhancement &&
                 current.rotationDegrees == page.rotationDegrees
             ) {
-                updatePending(pageId) { it.copy(preview = rotated, previewing = false) }
+                updatePending(pageId) { it.copy(preview = preview, previewing = false) }
             }
         }
     }
@@ -408,6 +435,7 @@ class EditorViewModel(
             if (page.detecting) return@launch
             updatePending(pageId) { it.copy(processing = true) }
             var full: Bitmap? = null
+            var rotatedFull: Bitmap? = null
             var corrected: Bitmap? = null
             var enhanced: Bitmap? = null
             var thumb: Bitmap? = null
@@ -416,16 +444,20 @@ class EditorViewModel(
                     Bitmaps.decodeFile(page.sourceFile, Bitmaps.MAX_SOURCE_DIMENSION)
                 } ?: throw IllegalStateException("Source image could not be decoded")
 
-                val scaleX = full.width.toFloat() / page.sourcePreview.width
-                val scaleY = full.height.toFloat() / page.sourcePreview.height
+                // Rotation happens before cropping: the quad is expressed in
+                // the rotated image's coordinate space.
+                rotatedFull = Bitmaps.rotate(full, page.rotationDegrees)
+                val (rotPreviewW, rotPreviewH) = rotatedPreviewSize(page)
+                val scaleX = rotatedFull.width.toFloat() / rotPreviewW
+                val scaleY = rotatedFull.height.toFloat() / rotPreviewH
                 val quadFull = CropGeometry.scaleQuad(page.quad, scaleX, scaleY)
-                if (!CropGeometry.validate(quadFull, full.width, full.height).isValid) {
+                if (!CropGeometry.validate(quadFull, rotatedFull.width, rotatedFull.height).isValid) {
                     emit(MESSAGE_INVALID_CROP)
                     updatePending(pageId) { it.copy(processing = false) }
                     return@launch
                 }
 
-                corrected = processor.correctPerspective(full, quadFull, DefaultDocumentImageProcessor.MAX_OUTPUT_DIM)
+                corrected = processor.correctPerspective(rotatedFull, quadFull, DefaultDocumentImageProcessor.MAX_OUTPUT_DIM)
                 enhanced = processor.enhance(corrected, page.enhancement)
                 if (enhanced !== corrected) corrected.recycle()
                 corrected = null
@@ -466,19 +498,12 @@ class EditorViewModel(
                     )
                 }
 
-                // Strip preview reflects the crop and rotation.
-                val stripBitmap = Bitmaps.rotate(
-                    thumb.copy(Bitmap.Config.ARGB_8888, false),
-                    page.rotationDegrees
-                )
+                // The processed page already includes the rotation.
+                val stripBitmap = thumb.copy(Bitmap.Config.ARGB_8888, false)
                 updatePending(pageId) { it.copy(stripPreview = stripBitmap, processing = false) }
 
                 // OCR runs automatically; the OCR screen can remove it.
-                val ocrBitmap = Bitmaps.rotate(
-                    enhanced.copy(Bitmap.Config.ARGB_8888, false),
-                    page.rotationDegrees
-                )
-                launchOcr(pageId, ocrBitmap)
+                launchOcr(pageId, enhanced.copy(Bitmap.Config.ARGB_8888, false))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -487,6 +512,7 @@ class EditorViewModel(
                 emit(MESSAGE_PAGE_FAILED)
             } finally {
                 full?.recycle()
+                rotatedFull?.recycle()
                 corrected?.recycle()
                 enhanced?.recycle()
                 thumb?.recycle()

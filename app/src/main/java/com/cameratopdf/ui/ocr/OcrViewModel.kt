@@ -72,13 +72,8 @@ class OcrViewModel(
                     repository.updateOcr(page.id, page.ocrText, OcrStatus.RUNNING)
                     try {
                         val bitmap = withContext(Dispatchers.IO) {
-                            Bitmaps.decodeFile(File(page.processedPath), 2000)?.let { decoded ->
-                                if (page.rotationDegrees % 360f != 0f) {
-                                    Bitmaps.rotate(decoded, page.rotationDegrees)
-                                } else {
-                                    decoded
-                                }
-                            }
+                            // The processed page already includes the rotation.
+                            Bitmaps.decodeFile(File(page.processedPath), 2000)
                         }
                         if (bitmap == null) {
                             repository.updateOcr(page.id, null, OcrStatus.FAILED)
