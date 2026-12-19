@@ -64,11 +64,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -83,8 +86,10 @@ import com.cameratopdf.core.model.Quad
 import com.cameratopdf.core.validation.RotationMapping
 import com.cameratopdf.processing.Bitmaps
 import com.cameratopdf.ui.components.ConfirmDialog
+import com.cameratopdf.ui.components.CornerLoupeOverlay
 import com.cameratopdf.ui.components.CropOverlay
 import com.cameratopdf.ui.components.FileImage
+import com.cameratopdf.ui.components.LoupeSpec
 import com.cameratopdf.ui.components.RenameDialog
 import java.io.File
 
@@ -393,6 +398,9 @@ private fun MultiPageReview(
     val page = pending[index]
     var showResult by remember(page.pageId) { mutableStateOf(false) }
     var addMenuOpen by remember { mutableStateOf(false) }
+    var loupeSpec by remember { mutableStateOf<LoupeSpec?>(null) }
+    var cropOrigin by remember { mutableStateOf(Offset.Zero) }
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val previewImage = remember(page.preview) { page.preview?.asImageBitmap() }
     val rotationText = String.format(java.util.Locale.US, "%.1f°", page.rotationDegrees)
 
@@ -409,300 +417,309 @@ private fun MultiPageReview(
             )
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .onGloballyPositioned { rootOrigin = it.positionInRoot() }
         ) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(pending, key = { _, p -> p.pageId }) { itemIndex, item ->
-                    val thumbSource = item.stripPreview ?: item.sourcePreview
-                    val thumb = remember(thumbSource) { thumbSource.asImageBitmap() }
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(
-                                width = if (itemIndex == index) 2.dp else 1.dp,
-                                color = if (itemIndex == index) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(8.dp)
-                            )
-                            .clickable { onSelect(itemIndex) }
-                    ) {
-                        Image(
-                            bitmap = thumb,
-                            contentDescription = "Page ${itemIndex + 1}",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Fit
-                        )
-                        if (item.processing || item.detecting) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color(0x66000000)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .padding(2.dp)
-                                .align(Alignment.TopStart)
-                        ) {
-                            Text(
-                                "${itemIndex + 1}",
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(2.dp)
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xCC000000))
-                                .clickable { onRemove(item.pageId) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = "Remove page",
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                }
-                item {
-                    Box {
+            Column(modifier = Modifier.fillMaxSize()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(pending, key = { _, p -> p.pageId }) { itemIndex, item ->
+                        val thumbSource = item.stripPreview ?: item.sourcePreview
+                        val thumb = remember(thumbSource) { thumbSource.asImageBitmap() }
                         Box(
                             modifier = Modifier
                                 .size(76.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(8.dp)
+                                    width = if (itemIndex == index) 2.dp else 1.dp,
+                                    color = if (itemIndex == index) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(8.dp)
                                 )
-                                .clickable { addMenuOpen = true },
-                            contentAlignment = Alignment.Center
+                                .clickable { onSelect(itemIndex) }
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = "Add page")
-                        }
-                        DropdownMenu(
-                            expanded = addMenuOpen,
-                            onDismissRequest = { addMenuOpen = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.system_camera)) },
-                                onClick = { addMenuOpen = false; onAddCamera() }
+                            Image(
+                                bitmap = thumb,
+                                contentDescription = "Page ${itemIndex + 1}",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.import_images)) },
-                                onClick = { addMenuOpen = false; onAddImages() }
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { onMove(-1) }, enabled = index > 0) {
-                    Text("Move earlier")
-                }
-                TextButton(onClick = { onMove(1) }, enabled = index < pending.size - 1) {
-                    Text("Move later")
-                }
-                Spacer(Modifier.weight(1f))
-                if (page.processing) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Saving…", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                if (showResult) {
-                    if (previewImage != null) {
-                        Image(
-                            bitmap = previewImage,
-                            contentDescription = "Enhanced preview",
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(8.dp),
-                            contentScale = ContentScale.Fit
-                        )
-                    } else {
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                    }
-                    OutlinedButton(
-                        onClick = { showResult = false },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(8.dp)
-                    ) {
-                        Text("Adjust crop")
-                    }
-                } else {
-                    // The quad is expressed in rotated space, so the editor
-                    // displays the rotated image.
-                    val cropBitmap = remember(page.sourcePreview, page.rotationDegrees) {
-                        val normalized = RotationMapping.normalized(page.rotationDegrees)
-                        if (normalized == 0f) {
-                            page.sourcePreview
-                        } else {
-                            Bitmaps.rotate(
-                                page.sourcePreview.copy(Bitmap.Config.ARGB_8888, false),
-                                normalized
-                            )
-                        }
-                    }
-                    CropOverlay(
-                        bitmap = cropBitmap,
-                        quad = page.quad,
-                        onQuadChange = onQuadChange,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 20.dp, vertical = 8.dp)
-                    )
-                }
-
-                if (page.detecting) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(Color(0x99000000))
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        event.changes.forEach { it.consume() }
-                                    }
+                            if (item.processing || item.detecting) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color(0x66000000)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp
+                                    )
                                 }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color.White)
-                            Spacer(Modifier.height(12.dp))
-                            Text("Detecting page edges…", color = Color.White)
-                            TextButton(onClick = onCancelDetect) {
-                                Text(stringResource(R.string.cancel), color = Color.White)
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .padding(2.dp)
+                                    .align(Alignment.TopStart)
+                            ) {
+                                Text(
+                                    "${itemIndex + 1}",
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(2.dp)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xCC000000))
+                                    .clickable { onRemove(item.pageId) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "Remove page",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { addMenuOpen = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = "Add page")
+                            }
+                            DropdownMenu(
+                                expanded = addMenuOpen,
+                                onDismissRequest = { addMenuOpen = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.system_camera)) },
+                                    onClick = { addMenuOpen = false; onAddCamera() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.import_images)) },
+                                    onClick = { addMenuOpen = false; onAddImages() }
+                                )
                             }
                         }
                     }
                 }
-            }
 
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { onRotation(page.rotationDegrees - 90f); showResult = true }) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = "Rotate 90° left",
-                        modifier = Modifier.graphicsLayer { scaleX = -1f }
-                    )
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { onMove(-1) }, enabled = index > 0) {
+                        Text("Move earlier")
+                    }
+                    TextButton(onClick = { onMove(1) }, enabled = index < pending.size - 1) {
+                        Text("Move later")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (page.processing) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Saving…", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                Spacer(Modifier.width(24.dp))
-                IconButton(onClick = { onRotation(page.rotationDegrees + 90f); showResult = true }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Rotate 90° right")
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .onGloballyPositioned { cropOrigin = it.positionInRoot() - rootOrigin }
+                ) {
+                    if (showResult) {
+                        if (previewImage != null) {
+                            Image(
+                                bitmap = previewImage,
+                                contentDescription = "Enhanced preview",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(8.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        }
+                        OutlinedButton(
+                            onClick = { showResult = false },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(8.dp)
+                        ) {
+                            Text("Adjust crop")
+                        }
+                    } else {
+                        // The quad is expressed in rotated space, so the editor
+                        // displays the rotated image.
+                        val cropBitmap = remember(page.sourcePreview, page.rotationDegrees) {
+                            val normalized = RotationMapping.normalized(page.rotationDegrees)
+                            if (normalized == 0f) {
+                                page.sourcePreview
+                            } else {
+                                Bitmaps.rotate(
+                                    page.sourcePreview.copy(Bitmap.Config.ARGB_8888, false),
+                                    normalized
+                                )
+                            }
+                        }
+                        CropOverlay(
+                            bitmap = cropBitmap,
+                            quad = page.quad,
+                            onQuadChange = onQuadChange,
+                            onLoupeChanged = { loupeSpec = it },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    if (page.detecting) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(Color(0x99000000))
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator(color = Color.White)
+                                Spacer(Modifier.height(12.dp))
+                                Text("Detecting page edges…", color = Color.White)
+                                TextButton(onClick = onCancelDetect) {
+                                    Text(stringResource(R.string.cancel), color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { onRotation(page.rotationDegrees - 90f); showResult = true }) {
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = "Rotate 90° left",
+                            modifier = Modifier.graphicsLayer { scaleX = -1f }
+                        )
+                    }
+                    Spacer(Modifier.width(24.dp))
+                    IconButton(onClick = { onRotation(page.rotationDegrees + 90f); showResult = true }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Rotate 90° right")
+                    }
+                }
+                Text(
+                    text = if (page.detected) {
+                        stringResource(R.string.detected_ok)
+                    } else {
+                        stringResource(R.string.detected_none)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EnhancementMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = page.enhancement == mode,
+                            onClick = {
+                                onEnhancement(mode)
+                                showResult = true
+                            },
+                            label = { Text(enhancementLabel(mode)) }
+                        )
+                    }
+                }
+                Surface(
+                    tonalElevation = 2.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Rotation", style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.weight(1f))
+                            Text(rotationText, style = MaterialTheme.typography.titleSmall)
+                        }
+                        Slider(
+                            value = page.rotationDegrees.coerceIn(-45f, 45f),
+                            onValueChange = {
+                                onRotation(it)
+                                showResult = true
+                            },
+                            valueRange = -45f..45f,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            RotationStepButton("-1°") { onRotation(page.rotationDegrees - 1f); showResult = true }
+                            RotationStepButton("-0.1°") { onRotation(page.rotationDegrees - 0.1f); showResult = true }
+                            RotationStepButton("+0.1°") { onRotation(page.rotationDegrees + 0.1f); showResult = true }
+                            RotationStepButton("+1°") { onRotation(page.rotationDegrees + 1f); showResult = true }
+                            RotationStepButton("Reset") { onRotation(0f); showResult = true }
+                        }
+                    }
+                }
+                Row(modifier = Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = onReset) { Text(stringResource(R.string.crop_reset)) }
+                    TextButton(onClick = onAutoDetect) { Text(stringResource(R.string.crop_auto_detect)) }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onClose) { Text("Done") }
                 }
             }
-            Text(
-                text = if (page.detected) {
-                    stringResource(R.string.detected_ok)
-                } else {
-                    stringResource(R.string.detected_none)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
+            CornerLoupeOverlay(
+                spec = loupeSpec,
+                origin = cropOrigin,
+                modifier = Modifier.fillMaxSize()
             )
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                EnhancementMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = page.enhancement == mode,
-                        onClick = {
-                            onEnhancement(mode)
-                            showResult = true
-                        },
-                        label = { Text(enhancementLabel(mode)) }
-                    )
-                }
-            }
-            Surface(
-                tonalElevation = 2.dp,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Rotation", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.weight(1f))
-                        Text(rotationText, style = MaterialTheme.typography.titleSmall)
-                    }
-                    Slider(
-                        value = page.rotationDegrees.coerceIn(-45f, 45f),
-                        onValueChange = {
-                            onRotation(it)
-                            showResult = true
-                        },
-                        valueRange = -45f..45f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        RotationStepButton("-1°") { onRotation(page.rotationDegrees - 1f); showResult = true }
-                        RotationStepButton("-0.1°") { onRotation(page.rotationDegrees - 0.1f); showResult = true }
-                        RotationStepButton("+0.1°") { onRotation(page.rotationDegrees + 0.1f); showResult = true }
-                        RotationStepButton("+1°") { onRotation(page.rotationDegrees + 1f); showResult = true }
-                        RotationStepButton("Reset") { onRotation(0f); showResult = true }
-                    }
-                }
-            }
-            Row(modifier = Modifier.padding(horizontal = 8.dp)) {
-                TextButton(onClick = onReset) { Text(stringResource(R.string.crop_reset)) }
-                TextButton(onClick = onAutoDetect) { Text(stringResource(R.string.crop_auto_detect)) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onClose) { Text("Done") }
-            }
         }
     }
 }
