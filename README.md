@@ -120,12 +120,12 @@ Implemented and verified. See the implementation status table below.
 | Multi-strategy document detection (paper-region, neutral-region, edge-line refinement), perspective correction, draggable corners with magnifier loupe, reset, cancellable auto-detect | Implemented |
 | Enhancement presets: Original, Grayscale, Document (adaptive binarization), shown in-image with an Adjust crop toggle | Implemented |
 | Multi-page import review: pages committed automatically, top strip with cropped previews, selection and reordering, per-page remove (X) and add (+), per-page crop/enhancement/rotation | Implemented |
-| Arbitrary page rotation in 0.1° steps with white-expanded page bounds | Implemented |
+| Arbitrary page rotation (0.1° resolution) with ±90/±1/±0.1 buttons and a ±45° fine slider; white-expanded page bounds | Implemented |
 | Local drafts via Room (schema v2 with migration) + app-private image files; survives restart; startup orphan cleanup | Implemented |
-| PDF export: multi-page, Fit to image / A4 / Letter, image-quality slider with exact output size, fit-under-target-size slider + KB input, page-navigable pinch-zoomable output preview with loading fade, SAF save | Implemented |
+| PDF export: multi-page, Fit to image / A4 / Letter, image-quality slider with exact output size, target-size slider capped by the page image sizes + KB input (never raises quality), page-navigable pinch-zoomable output preview with loading fade, SAF save | Implemented |
 | Export progress, cancellation, filename validation, post-write size verification | Implemented |
 | Share/Open exported PDF through content URIs (FileProvider / SAF grant) | Implemented |
-| On-device OCR runs automatically per page with copy/share and remove; Latin, Devanagari, Chinese, Japanese and Korean models bundled, script auto-selected from the device locale and overridable in settings | Implemented |
+| On-device OCR runs automatically per page (and auto-runs on the OCR screen) with a short text preview, copy/share and remove; Latin, Devanagari, Chinese, Japanese and Korean models bundled, script auto-selected from the device locale and overridable in settings | Implemented |
 | Multi-script OCR settings (enabled scripts, primary script, recognize-all) | Implemented |
 | Searchable PDF text layer | **Not implemented** (see limitations) |
 | Local library: list, rename, reopen, export, delete documents | Implemented |
