@@ -548,7 +548,34 @@ class EditorViewModel(
     // ------------------------------------------------------------ page edits
 
     fun rotatePage(pageId: String, deltaDegrees: Float) {
-        viewModelScope.launch { repository.rotatePage(pageId, deltaDegrees) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val page = repository.getPage(pageId) ?: return@launch
+            val decoded = Bitmaps.decodeFile(File(page.processedPath), Bitmaps.MAX_SOURCE_DIMENSION)
+                ?: return@launch
+            var rotated: Bitmap? = null
+            var thumb: Bitmap? = null
+            try {
+                rotated = Bitmaps.rotate(decoded, deltaDegrees)
+                thumb = Bitmaps.thumbnail(rotated, 360)
+                fileStore.writeProcessed(page.documentId, pageId, rotated)
+                fileStore.writeThumbnail(page.documentId, pageId, thumb)
+                repository.updatePageImage(
+                    pageId = pageId,
+                    processedPath = fileStore.processedFile(page.documentId, pageId).absolutePath,
+                    thumbnailPath = fileStore.thumbnailFile(page.documentId, pageId).absolutePath,
+                    width = rotated.width,
+                    height = rotated.height,
+                    enhancement = page.enhancement,
+                    rotationDegrees = page.rotationDegrees,
+                    crop = page.crop
+                )
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "Rotate failed: ${e.javaClass.simpleName}")
+            } finally {
+                rotated?.recycle()
+                thumb?.recycle()
+            }
+        }
     }
 
     fun movePage(pageId: String, offset: Int) {
