@@ -118,7 +118,14 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
         viewModel.setTargetSizeKb(value)
     }
 
-    val filenameValid = FilenameValidator.isValid(settings.fileName)
+    var baseName by remember { mutableStateOf(filenameBase(settings.fileName)) }
+    LaunchedEffect(settings.fileName) {
+        val incoming = filenameBase(settings.fileName)
+        if (incoming != baseName) baseName = incoming
+    }
+
+    val filenameValid = baseName.isNotBlank() &&
+        FilenameValidator.isValid(FilenameValidator.ensurePdfExtension(baseName))
     val exporting = exportState is ExportUiState.Exporting
 
     Scaffold(
@@ -371,9 +378,16 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
 
             OutlinedTextField(
-                value = settings.fileName,
-                onValueChange = viewModel::setFileName,
+                value = baseName,
+                onValueChange = { raw ->
+                    // The extension is fixed: strip any typed ".pdf" and keep
+                    // only the base name editable.
+                    val cleaned = raw.replace(Regex("(?i)\\.pdf$"), "")
+                    baseName = cleaned
+                    viewModel.setFileName(FilenameValidator.ensurePdfExtension(cleaned))
+                },
                 label = { Text(stringResource(R.string.filename_label)) },
+                suffix = { Text(".pdf") },
                 isError = !filenameValid,
                 supportingText = {
                     if (!filenameValid) {
@@ -468,6 +482,10 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
 }
 
 private const val DEFAULT_TARGET_KB = 500
+
+/** Removes a trailing .pdf so only the base name is shown in the field. */
+private fun filenameBase(name: String): String =
+    if (name.endsWith(".pdf", ignoreCase = true)) name.dropLast(4) else name
 
 private fun formatSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
