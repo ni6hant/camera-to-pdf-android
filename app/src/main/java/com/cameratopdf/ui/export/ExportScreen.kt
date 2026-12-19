@@ -136,6 +136,19 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
+                },
+                actions = {
+                    TextButton(
+                        onClick = {
+                            createPdf.launch(
+                                FilenameValidator.ensurePdfExtension(settings.fileName.trim())
+                            )
+                        },
+                        enabled = !exporting && pages.isNotEmpty() && filenameValid &&
+                            ExportSettingsValidator.isValid(settings)
+                    ) {
+                        Text("Export")
+                    }
                 }
             )
         }
@@ -155,6 +168,28 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 text = pluralStringResource(R.plurals.page_count, pages.size, pages.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = baseName,
+                onValueChange = { raw ->
+                    // The extension is fixed: strip any typed ".pdf" and keep
+                    // only the base name editable.
+                    val cleaned = raw.replace(Regex("(?i)\\.pdf$"), "")
+                    baseName = cleaned
+                    viewModel.setFileName(FilenameValidator.ensurePdfExtension(cleaned))
+                },
+                label = { Text(stringResource(R.string.filename_label)) },
+                suffix = { Text(".pdf") },
+                isError = !filenameValid,
+                supportingText = {
+                    if (!filenameValid) {
+                        Text("Enter a valid file name (letters, digits, spaces, dashes, underscores).")
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(16.dp))
 
@@ -375,43 +410,6 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(16.dp))
-
-            OutlinedTextField(
-                value = baseName,
-                onValueChange = { raw ->
-                    // The extension is fixed: strip any typed ".pdf" and keep
-                    // only the base name editable.
-                    val cleaned = raw.replace(Regex("(?i)\\.pdf$"), "")
-                    baseName = cleaned
-                    viewModel.setFileName(FilenameValidator.ensurePdfExtension(cleaned))
-                },
-                label = { Text(stringResource(R.string.filename_label)) },
-                suffix = { Text(".pdf") },
-                isError = !filenameValid,
-                supportingText = {
-                    if (!filenameValid) {
-                        Text("Enter a valid file name (letters, digits, spaces, dashes, underscores).")
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(16.dp))
-
-            Button(
-                onClick = {
-                    createPdf.launch(FilenameValidator.ensurePdfExtension(settings.fileName.trim()))
-                },
-                enabled = !exporting && pages.isNotEmpty() && filenameValid &&
-                    ExportSettingsValidator.isValid(settings),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                Text("Choose location and export")
-            }
-
             Spacer(Modifier.height(20.dp))
             when (val state = exportState) {
                 is ExportUiState.Exporting -> {
