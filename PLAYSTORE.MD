@@ -1,0 +1,136 @@
+# Play Store publishing guide
+
+Everything needed to publish **Camera to PDF** (`com.cameratopdf`).
+
+## App identity
+
+| Field | Value |
+|---|---|
+| App name (max 30) | Camera to PDF |
+| Package / applicationId | `com.cameratopdf` |
+| Launcher activity | `com.cameratopdf.MainActivity` |
+| Current version | `versionCode 3`, `versionName 1.2.0` (`version.properties`) |
+| Category | Productivity |
+| Price | Free |
+| Ads | No |
+| In-app purchases | No |
+| Account required | No |
+| Min SDK | 26 (Android 8.0) |
+| Target SDK | 36 |
+| Architectures | arm64-v8a, armeabi-v7a, x86, x86_64 |
+
+## Build artifacts
+
+```powershell
+# from the repository root
+.\gradlew.bat bundleRelease    # AAB to upload to Play
+.\gradlew.bat assembleRelease  # signed APK for local install/testing
+```
+
+| Artifact | Path | Size (v1.2.0) |
+|---|---|---|
+| Play upload | `app\build\outputs\bundle\release\app-release.aab` | ~24.8 MiB |
+| Test install | `app\build\outputs\apk\release\app-release.apk` | ~45.7 MiB |
+
+Verify what Play will read from the APK:
+
+```powershell
+& "C:\Android\build-tools\35.0.0\aapt.exe" dump badging app\build\outputs\apk\release\app-release.apk
+& "C:\Android\build-tools\35.0.0\apksigner.bat" verify --print-certs app\build\outputs\apk\release\app-release.apk
+```
+
+## Signing
+
+- Credentials live in `keystore.properties` (git-ignored). The keystore is `keystore.jks` in the repo root.
+- Upload certificate: `CN=Nishant Nishant`, SHA-256 `2f0d80ce970b4d5a510a06c2f85ea06bd17277c7664607e32ea8f47a2746f099`.
+- **Back up `keystore.jks` and its passwords somewhere safe.** Losing the upload key means you can never update the listing unless you recover through Play support.
+- Enable **Play App Signing** when creating the app (default). Google keeps the app signing key; the local keystore is the upload key.
+- Never commit `keystore.properties` or the keystore itself.
+
+## Versioning rules
+
+`version.properties` is the single source of truth.
+
+- **Every upload must increase `versionCode`** - Play rejects a reused code.
+- Update `versionName` with the user-visible version.
+- Update the version table in `README.md` at the same time.
+
+## Store listing text
+
+Full copy in `store/listing.md`.
+
+**Short description (<= 80 chars):**
+
+> Scan, enhance and export clean PDFs — fully offline, no account.
+
+**Full description (<= 4000 chars):** see `store/listing.md` (short, feature, audience and privacy sections).
+
+## Graphic assets
+
+| Asset | File | Play requirement |
+|---|---|---|
+| App icon | `store/play-store-icon-512.png` | 512x512, 32-bit PNG with alpha |
+| Feature graphic | `store/feature-graphic-1024x500.png` | 1024x500, 24-bit PNG/JPEG |
+| Phone screenshots | `store/screenshots/phone/01-*.png` ... `07-*.png` | 1080x1920, 24-bit PNG; 2-8 images |
+
+The launcher icon itself comes from `icon.png` (source) through the adaptive icon resources in `app/src/main/res/mipmap-*`.
+
+## Data safety section
+
+Answers that match this app:
+
+- **Does your app collect or share any of the required user data types?** No.
+- Data types (location, personal info, financial info, health, messages, photos, files, contacts, calendar, app activity, web browsing, app info, device IDs): **not collected, not shared**.
+- **Is all user data encrypted in transit?** N/A - nothing leaves the device (and the app has no INTERNET permission).
+- **Can users request that their data be deleted?** Yes - deleting a document in the library removes its pages and files from app-private storage; exported PDFs live wherever the user saved them.
+- **Is data processed ephemerally?** No - documents are stored locally until the user deletes them.
+
+Supporting facts:
+
+- The app declares **no runtime permissions** and **no INTERNET permission**. The only permission in the final manifest is the app's own signature-level `com.cameratopdf.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (an internal AndroidX receiver guard).
+- Capture is delegated to the system camera app; imports go through the Android Photo Picker; exports use the Storage Access Framework.
+- OCR models are bundled in the APK and run on-device (ML Kit).
+- `allowBackup="false"` - no cloud backup of app data.
+
+## Content rating
+
+Questionnaire answers: no violence, no sexuality, no profanity, no drugs, no gambling, no user-generated content, no social features, no ads, no purchases, no location sharing. Expected rating: **Everyone / PEGI 3**.
+
+## Target audience
+
+Suitable for all ages (utility). Suggested: **13+** to stay outside the Families policy; the app has no child-directed content. No ads, so no families ad requirements apply.
+
+## App access
+
+- No login or account: choose **"All functionality is available without special access"**.
+
+## Privacy policy
+
+Play requires a privacy policy URL for every app. The repository does not host one; publish the text below (e.g. GitHub Pages, your site) and paste the URL in Play Console:
+
+> **Privacy Policy - Camera to PDF**
+>
+> Camera to PDF processes everything on your device. The app does not collect, transmit or share personal data. It has no network permission, no account system, no ads and no analytics. Images you capture or import, the text recognized from them, and the PDFs you export stay on your device: working files in the app's private storage and exported PDFs wherever you choose to save them through Android's file picker. Deleting a document in the app deletes its pages and working files. Camera capture is handled by your device's camera app and image import by Android's Photo Picker, under their own privacy terms. Contact: <your-email>.
+
+## Suggested Play Console flow
+
+1. Create the app (name, default language, "App", "Free").
+2. Upload `app-release.aab` to **Internal testing**, add yourself as tester, install from the Play link and smoke-test.
+3. Fill in **Store listing**: short/full description, icon, feature graphic, screenshots.
+4. Complete **Data safety**, **Content rating**, **Target audience**, **App access**, **Ads** (No), **Privacy policy**.
+5. Promote to **Closed testing** (if needed) and then **Production** with a staged rollout (e.g. 20%).
+6. Before every upload: bump `version.properties`, update `README.md`, rebuild, run `test` / `lint` / `connectedDebugAndroidTest`.
+
+## Pre-upload checklist
+
+- [ ] `versionCode` increased in `version.properties`
+- [ ] `README.md` version table updated
+- [ ] `.\gradlew.bat test lint connectedDebugAndroidTest` all green
+- [ ] `bundleRelease` produced a fresh AAB with the expected version (`aapt dump badging` on the APK from the same build)
+- [ ] Screenshots and graphics still current
+- [ ] Keystore backed up
+- [ ] No secrets staged in git (`git status`)
+
+## Known limitation to keep in mind
+
+The OCR screen is labelled "Make PDF searchable (OCR)", but the exported PDF is currently image-only: recognized text is shown, copied and shared, but it is not embedded as a text layer, so the PDF itself is not yet searchable. Mention it in the release notes if the label is questioned, or implement the text layer before relying on the wording.

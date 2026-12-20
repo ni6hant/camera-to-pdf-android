@@ -174,6 +174,8 @@ The debug APK is produced at `app\build\outputs\apk\debug\app-debug.apk` (about 
 
 ## Release builds (Play Store)
 
+See [PLAYSTORE.MD](PLAYSTORE.MD) for the full publishing guide (store listing, data safety answers, content rating, privacy policy text and checklist).
+
 Signing credentials are read from `keystore.properties` (git-ignored - never commit it). The keystore itself (`keystore.jks`), alias and passwords must be backed up securely; losing them means you can never update the Play listing.
 
 Build the signed artifacts:
@@ -201,13 +203,14 @@ Release builds are minified with R8; if a library breaks at runtime only in rele
 
 | versionCode | versionName | Notes |
 |---:|---|---|
-| 2 | 1.1.0 | First Play Store release: multi-script OCR, auto-commit page review, rotation controls, export quality/target sliders, locale-stable 12-hour default file name |
+| 2 | 1.1.0 | First signed release: multi-script OCR, auto-commit page review, rotation controls, export quality/target sliders, locale-stable 12-hour default file name |
+| 3 | 1.2.0 | Play Store build: new launcher icon, explicit OCR run with script selection, page-review guard against dropping unfinished pages |
 
 Current values (edit `version.properties` before each store build):
 
 ```properties
-versionCode=2
-versionName=1.1.0
+versionCode=3
+versionName=1.2.0
 ```
 
 ## Play Store assets

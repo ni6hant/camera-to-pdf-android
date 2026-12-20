@@ -11,6 +11,15 @@
         android:name="android.hardware.camera.any"
         android:required="false" />
 
+    <!-- ML Kit's telemetry transport library injects these. The app is fully
+         offline, so they are removed to guarantee it can never reach the network. -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="remove" />
+
     <application
         android:name=".CameraToPdfApp"
         android:allowBackup="false"
