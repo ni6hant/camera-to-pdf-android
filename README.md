@@ -90,7 +90,7 @@ camera-to-pdf/
 └── .gitignore
 ```
 
-Application ID / namespace: `com.cameratopdf`. Launcher activity: `com.cameratopdf.MainActivity`.
+Application ID / namespace: `com.ni6hant.camera_to_pdf`. Launcher activity: `com.ni6hant.camera_to_pdf.MainActivity`.
 
 ## Documentation
 
@@ -167,7 +167,7 @@ Implemented and verified. See the implementation status table below.
 .\gradlew.bat connectedDebugAndroidTest   # requires a connected device
 
 adb install -r app\build\outputs\apk\debug\app-debug.apk
-adb shell am start -n com.cameratopdf/.MainActivity
+adb shell am start -n com.ni6hant.camera_to_pdf/.MainActivity
 ```
 
 The debug APK is produced at `app\build\outputs\apk\debug\app-debug.apk` (about 59 MB for the universal debug build with all ABIs and OCR models).
@@ -223,6 +223,7 @@ Store-ready assets live under `store/`:
 | Feature graphic | `store/feature-graphic-1024x500.png` | 1024x500, 24-bit PNG |
 | Phone screenshots | `store/screenshots/phone/01-*.png` ... `07-*.png` | 1080x1920 (9:16), 24-bit RGB PNG; 7 images |
 | Listing copy | `store/listing.md` | App name, short description (<=80 chars), full description (<=4000 chars) |
+| Privacy policy | `store/privacy-policy.html` | Ready-to-host HTML page for the Play Console privacy policy URL |
 
 Launcher icons are generated from the root `icon.png` source: adaptive foreground PNGs in `res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher_foreground.png`, the `#EFE4B0` background in `res/values/colors.xml`, and the adaptive icon XML in `res/mipmap-anydpi-v26/`.
 

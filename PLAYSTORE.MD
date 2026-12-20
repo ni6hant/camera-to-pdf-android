@@ -1,14 +1,14 @@
 # Play Store publishing guide
 
-Everything needed to publish **Camera to PDF** (`com.cameratopdf`).
+Everything needed to publish **Camera to PDF** (`com.ni6hant.camera_to_pdf`).
 
 ## App identity
 
 | Field | Value |
 |---|---|
 | App name (max 30) | Camera to PDF |
-| Package / applicationId | `com.cameratopdf` |
-| Launcher activity | `com.cameratopdf.MainActivity` |
+| Package / applicationId | `com.ni6hant.camera_to_pdf` |
+| Launcher activity | `com.ni6hant.camera_to_pdf.MainActivity` |
 | Current version | `versionCode 3`, `versionName 1.2.0` (`version.properties`) |
 | Category | Productivity |
 | Price | Free |
@@ -87,7 +87,7 @@ Answers that match this app:
 
 Supporting facts:
 
-- The app declares **no runtime permissions** and **no INTERNET permission**. The only permission in the final manifest is the app's own signature-level `com.cameratopdf.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (an internal AndroidX receiver guard).
+- The app declares **no runtime permissions** and **no INTERNET permission**. The only permission in the final manifest is the app's own signature-level `com.ni6hant.camera_to_pdf.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (an internal AndroidX receiver guard).
 - Capture is delegated to the system camera app; imports go through the Android Photo Picker; exports use the Storage Access Framework.
 - OCR models are bundled in the APK and run on-device (ML Kit).
 - `allowBackup="false"` - no cloud backup of app data.
@@ -106,11 +106,9 @@ Suitable for all ages (utility). Suggested: **13+** to stay outside the Families
 
 ## Privacy policy
 
-Play requires a privacy policy URL for every app. The repository does not host one; publish the text below (e.g. GitHub Pages, your site) and paste the URL in Play Console:
+Play requires a privacy policy URL for every app. The policy page is `store/privacy-policy.html` - host it on your website (for example at `https://ni6hant.com/privacy-policy.html`) and paste that URL into Play Console.
 
-> **Privacy Policy - Camera to PDF**
->
-> Camera to PDF processes everything on your device. The app does not collect, transmit or share personal data. It has no network permission, no account system, no ads and no analytics. Images you capture or import, the text recognized from them, and the PDFs you export stay on your device: working files in the app's private storage and exported PDFs wherever you choose to save them through Android's file picker. Deleting a document in the app deletes its pages and working files. Camera capture is handled by your device's camera app and image import by Android's Photo Picker, under their own privacy terms. Contact: <your-email>.
+The page states that the app collects no data, processes everything on-device, has no network permission and no account system, keeps working files in private storage, and writes PDFs only where the user chooses. Contact address in the page: `privacy@ni6hant.com` (change it if you prefer another).
 
 ## Suggested Play Console flow
 

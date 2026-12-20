@@ -209,7 +209,7 @@ The first usable release is accepted when:
 
 ## 12. Implementation status (2026-12-19)
 
-Status of the requirements against the implemented Android app (`app/`, package `com.cameratopdf`). Requirement text above is unchanged.
+Status of the requirements against the implemented Android app (`app/`, package `com.ni6hant.camera_to_pdf`). Requirement text above is unchanged.
 
 | Requirement group | Status | Notes |
 |---|---|---|
@@ -230,4 +230,4 @@ Status of the requirements against the implemented Android app (`app/`, package 
 | NFR-008 accessibility | Partially verified | Content descriptions and touch targets are present; TalkBack was not exhaustively audited. |
 | NFR-009 no account/backend | Pass | No network permission, no backend. |
 
-Open questions from section 10 are resolved as built: OCR ships all five ML Kit scripts (Q-01); searchable PDF is treated as a non-blocking Should (Q-02); minSdk is 26 (Q-03); application ID is `com.cameratopdf` (Q-04).
+Open questions from section 10 are resolved as built: OCR ships all five ML Kit scripts (Q-01); searchable PDF is treated as a non-blocking Should (Q-02); minSdk is 26 (Q-03); application ID is `com.ni6hant.camera_to_pdf` (Q-04).

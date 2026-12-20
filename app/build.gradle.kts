@@ -25,11 +25,11 @@ val appVersionCode = versionProperties.getProperty("versionCode", "1").toInt()
 val appVersionName = versionProperties.getProperty("versionName", "1.0.0")
 
 android {
-    namespace = "com.cameratopdf"
+    namespace = "com.ni6hant.camera_to_pdf"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.cameratopdf"
+        applicationId = "com.ni6hant.camera_to_pdf"
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode

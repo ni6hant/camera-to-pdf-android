@@ -4,4 +4,4 @@
 
 # Room generated implementations are referenced statically, but keep entities
 # safe from reflective instantiation issues during optimized builds.
--keep class com.cameratopdf.data.db.** { *; }
+-keep class com.ni6hant.camera_to_pdf.data.db.** { *; }
