@@ -207,12 +207,13 @@ Release builds are minified with R8; if a library breaks at runtime only in rele
 | 3 | 1.2.0 | Play Store build: new launcher icon, explicit OCR run with script selection, page-review guard against dropping unfinished pages |
 | 4 | 1.2.1 | Closed testing (Alpha): package renamed to `com.ni6hant.camera_to_pdf`, privacy policy page |
 | 5 | 1.2.2 | Open testing (Beta) release |
+| 6 | 1.3.0 | Production release |
 
 Current values (edit `version.properties` before each store build):
 
 ```properties
-versionCode=5
-versionName=1.2.2
+versionCode=6
+versionName=1.3.0
 ```
 
 ## Play Store assets
