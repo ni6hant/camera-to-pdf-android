@@ -205,12 +205,13 @@ Release builds are minified with R8; if a library breaks at runtime only in rele
 |---:|---|---|
 | 2 | 1.1.0 | First signed release: multi-script OCR, auto-commit page review, rotation controls, export quality/target sliders, locale-stable 12-hour default file name |
 | 3 | 1.2.0 | Play Store build: new launcher icon, explicit OCR run with script selection, page-review guard against dropping unfinished pages |
+| 4 | 1.2.1 | Closed testing (Alpha): package renamed to `com.ni6hant.camera_to_pdf`, privacy policy page |
 
 Current values (edit `version.properties` before each store build):
 
 ```properties
-versionCode=3
-versionName=1.2.0
+versionCode=4
+versionName=1.2.1
 ```
 
 ## Play Store assets
