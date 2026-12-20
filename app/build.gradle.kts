@@ -62,6 +62,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Package native debug symbols in the AAB so Play can symbolicate
+            // native crashes/ANRs (ML Kit ships native libraries).
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
         }
     }
 
