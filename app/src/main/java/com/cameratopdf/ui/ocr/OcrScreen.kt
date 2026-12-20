@@ -2,6 +2,8 @@ package com.cameratopdf.ui.ocr
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,8 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,15 +38,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cameratopdf.R
 import com.cameratopdf.core.model.OcrStatus
 import com.cameratopdf.core.model.Page
+import com.cameratopdf.core.ocr.OcrScript
 import com.cameratopdf.ui.export.PdfShare
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun OcrScreen(viewModel: OcrViewModel, onBack: () -> Unit) {
     val pages by viewModel.pages.collectAsStateWithLifecycle()
     val running by viewModel.running.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val selectedScripts by viewModel.selectedScripts.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -81,6 +87,31 @@ fun OcrScreen(viewModel: OcrViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(12.dp))
+            Text("Scripts", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OcrScript.entries.forEach { script ->
+                    FilterChip(
+                        selected = script in selectedScripts,
+                        onClick = { viewModel.toggleScript(script) },
+                        label = { Text(script.displayName) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { viewModel.runAll() },
+                enabled = !running && pages.isNotEmpty() && selectedScripts.isNotEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text(if (running) "Running…" else "Run OCR Now")
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End

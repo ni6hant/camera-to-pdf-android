@@ -228,22 +228,31 @@ fun EditorScreen(
         bottomBar = {
             if (state.pages.isNotEmpty()) {
                 Surface(tonalElevation = 3.dp) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = pluralStringResource(R.plurals.page_count, state.pages.size, state.pages.size),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
+                            style = MaterialTheme.typography.bodyMedium
                         )
-                        OutlinedButton(onClick = { onOcr(viewModel.documentId) }) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { onOcr(viewModel.documentId) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                        ) {
                             Text(stringResource(R.string.run_ocr))
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = { onExport(viewModel.documentId) }) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { onExport(viewModel.documentId) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                        ) {
                             Text(stringResource(R.string.export_pdf))
                         }
                     }
@@ -403,14 +412,27 @@ private fun MultiPageReview(
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val previewImage = remember(page.preview) { page.preview?.asImageBitmap() }
     val rotationText = String.format(java.util.Locale.US, "%.1f°", page.rotationDegrees)
+    val committing = pending.count { !it.committed && !it.failed }
+    val ready = committing == 0
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Pages (${index + 1}/${pending.size})") },
+                title = {
+                    Column {
+                        Text("Pages (${index + 1}/${pending.size})")
+                        if (!ready) {
+                            Text(
+                                "Processing ${pending.size - committing}/${pending.size}…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    IconButton(onClick = onClose, enabled = ready) {
                         Icon(Icons.Filled.Close, contentDescription = "Done")
                     }
                 }
@@ -712,7 +734,7 @@ private fun MultiPageReview(
                     TextButton(onClick = onReset) { Text(stringResource(R.string.crop_reset)) }
                     TextButton(onClick = onAutoDetect) { Text(stringResource(R.string.crop_auto_detect)) }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onClose) { Text("Done") }
+                    TextButton(onClick = onClose, enabled = ready) { Text("Done") }
                 }
             }
             CornerLoupeOverlay(

@@ -16,7 +16,7 @@
     <string name="system_camera">Take photo with system camera</string>
     <string name="add_page">Add page</string>
     <string name="export_pdf">Export PDF</string>
-    <string name="run_ocr">OCR Data</string>
+    <string name="run_ocr">Make PDF searchable (OCR)</string>
     <string name="accept">Accept</string>
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>

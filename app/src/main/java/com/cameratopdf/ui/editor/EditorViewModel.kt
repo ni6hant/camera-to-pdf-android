@@ -8,7 +8,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cameratopdf.core.model.Document
 import com.cameratopdf.core.model.EnhancementMode
-import com.cameratopdf.core.model.OcrStatus
 import com.cameratopdf.core.model.Page
 import com.cameratopdf.core.model.Quad
 import com.cameratopdf.core.storage.FileStore
@@ -18,7 +17,6 @@ import com.cameratopdf.data.repository.DocumentRepository
 import com.cameratopdf.processing.Bitmaps
 import com.cameratopdf.processing.DefaultDocumentImageProcessor
 import com.cameratopdf.processing.DocumentImageProcessor
-import com.cameratopdf.processing.ocr.OcrEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,7 +60,9 @@ data class PendingPage(
     val previewing: Boolean = false,
     val detecting: Boolean = false,
     val processing: Boolean = false,
-    val committed: Boolean = false
+    val committed: Boolean = false,
+    /** Processing ended without committing (e.g. invalid crop). */
+    val failed: Boolean = false
 )
 
 data class EditorUiState(
@@ -81,7 +81,6 @@ class EditorViewModel(
     private val repository: DocumentRepository,
     private val fileStore: FileStore,
     private val processor: DocumentImageProcessor,
-    private val ocrEngine: OcrEngine,
     private val contentResolver: ContentResolver,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -130,7 +129,6 @@ class EditorViewModel(
     private val detectJobs = mutableMapOf<String, Job>()
     private val previewJobs = mutableMapOf<String, Job>()
     private val processJobs = mutableMapOf<String, Job>()
-    private val ocrJobs = mutableMapOf<String, Job>()
     private val rotationJobs = mutableMapOf<String, Job>()
 
     // ---------------------------------------------------------------- import
@@ -235,6 +233,8 @@ class EditorViewModel(
 
     /** Leaves review. Pages are already committed, so nothing needs saving. */
     fun finishReview() {
+        // Never drop pages that are still being detected/processed.
+        if (local.value.pending.any { !it.committed && !it.failed }) return
         val remaining = local.value.pending
         remaining.forEach { cancelJobs(it.pageId) }
         local.update { it.copy(pending = emptyList(), selectedPending = 0) }
@@ -275,7 +275,6 @@ class EditorViewModel(
         detectJobs.remove(pageId)?.cancel()
         previewJobs.remove(pageId)?.cancel()
         processJobs.remove(pageId)?.cancel()
-        ocrJobs.remove(pageId)?.cancel()
         rotationJobs.remove(pageId)?.cancel()
     }
 
@@ -433,7 +432,7 @@ class EditorViewModel(
             if (!immediate) delay(450)
             val page = pendingPage(pageId) ?: return@launch
             if (page.detecting) return@launch
-            updatePending(pageId) { it.copy(processing = true) }
+            updatePending(pageId) { it.copy(processing = true, failed = false) }
             var full: Bitmap? = null
             var rotatedFull: Bitmap? = null
             var corrected: Bitmap? = null
@@ -501,14 +500,11 @@ class EditorViewModel(
                 // The processed page already includes the rotation.
                 val stripBitmap = thumb.copy(Bitmap.Config.ARGB_8888, false)
                 updatePending(pageId) { it.copy(stripPreview = stripBitmap, processing = false) }
-
-                // OCR runs automatically; the OCR screen can remove it.
-                launchOcr(pageId, enhanced.copy(Bitmap.Config.ARGB_8888, false))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w(TAG, "Page processing failed: ${e.javaClass.simpleName}")
-                updatePending(pageId) { it.copy(processing = false) }
+                updatePending(pageId) { it.copy(processing = false, failed = true) }
                 emit(MESSAGE_PAGE_FAILED)
             } finally {
                 full?.recycle()
@@ -516,31 +512,6 @@ class EditorViewModel(
                 corrected?.recycle()
                 enhanced?.recycle()
                 thumb?.recycle()
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------- OCR
-
-    private fun launchOcr(pageId: String, bitmap: Bitmap) {
-        ocrJobs[pageId]?.cancel()
-        ocrJobs[pageId] = viewModelScope.launch {
-            try {
-                repository.updateOcr(pageId, null, OcrStatus.RUNNING)
-                val result = ocrEngine.recognize(bitmap)
-                if (!isActive) return@launch
-                when {
-                    result == null -> repository.updateOcr(pageId, null, OcrStatus.FAILED)
-                    result.text.isBlank() -> repository.updateOcr(pageId, null, OcrStatus.EMPTY)
-                    else -> repository.updateOcr(pageId, result.text, OcrStatus.DONE)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                android.util.Log.w(TAG, "OCR failed: ${e.javaClass.simpleName}")
-                runCatching { repository.updateOcr(pageId, null, OcrStatus.FAILED) }
-            } finally {
-                bitmap.recycle()
             }
         }
     }

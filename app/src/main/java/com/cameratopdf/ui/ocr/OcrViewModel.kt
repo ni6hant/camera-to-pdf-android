@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cameratopdf.core.model.OcrStatus
 import com.cameratopdf.core.model.Page
+import com.cameratopdf.core.ocr.OcrScript
 import com.cameratopdf.data.repository.DocumentRepository
 import com.cameratopdf.processing.Bitmaps
 import com.cameratopdf.processing.ocr.OcrEngine
@@ -13,8 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,13 +39,13 @@ class OcrViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    init {
-        // OCR runs by default: recognize any page that has no text yet.
-        viewModelScope.launch {
-            val first = pages.filter { it.isNotEmpty() }.first()
-            val missing = first.filter { it.ocrStatus == OcrStatus.NONE }.map { it.id }.toSet()
-            if (missing.isNotEmpty()) runAll(missing)
-        }
+    /** Scripts the user wants to try; every bundled script is selected by default. */
+    private val _selectedScripts = MutableStateFlow(OcrScript.entries.toSet())
+    val selectedScripts: StateFlow<Set<OcrScript>> = _selectedScripts
+
+    fun toggleScript(script: OcrScript) {
+        val current = _selectedScripts.value
+        _selectedScripts.value = if (script in current) current - script else current + script
     }
 
     /** Removes recognized text from a page (OCR stays off until re-run). */
@@ -61,6 +60,11 @@ class OcrViewModel(
 
     fun runAll(only: Set<String>? = null) {
         if (_running.value) return
+        val scripts = _selectedScripts.value
+        if (scripts.isEmpty()) {
+            _error.value = "Select at least one script."
+            return
+        }
         viewModelScope.launch {
             _running.value = true
             _error.value = null
@@ -79,7 +83,7 @@ class OcrViewModel(
                             repository.updateOcr(page.id, null, OcrStatus.FAILED)
                         } else {
                             try {
-                                val result = ocrEngine.recognize(bitmap)
+                                val result = ocrEngine.recognize(bitmap, scripts)
                                 when {
                                     result == null -> repository.updateOcr(page.id, null, OcrStatus.FAILED)
                                     result.text.isBlank() -> repository.updateOcr(page.id, null, OcrStatus.EMPTY)

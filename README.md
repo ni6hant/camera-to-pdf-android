@@ -29,7 +29,7 @@ The product is an Android app. It is not a desktop scanner, cloud document-manag
 - Per-page arbitrary rotation in 0.1° steps; newly exposed areas are filled white and the page bounds expand instead of cutting content.
 - Multi-page workspace with thumbnails, page count, rotate, reorder, duplicate, and delete.
 - PDF export: Fit to image, A4, or Letter; image-quality slider with exact measured output size; fit-under-target-size slider with KB input; page-navigable, pinch-zoomable output preview.
-- On-device OCR runs automatically per page, with copy/share and a per-page remove option. Latin, Devanagari, Chinese, Japanese and Korean models are bundled; the script set is chosen from the device locale and configurable in settings.
+- On-device OCR on demand from the OCR screen: all bundled scripts are selected by default and can be toggled before running, with copy/share and per-page remove. Latin, Devanagari, Chinese, Japanese and Korean models are bundled; the script set is also configurable in settings.
 - Save through the Storage Access Framework; open and share through content URIs.
 - Local library of saved documents with rename, reopen, export and delete.
 - Durable drafts (Room + app-private files), startup orphan cleanup, and clear error states.
@@ -128,7 +128,7 @@ Implemented and verified. See the implementation status table below.
 | PDF export: multi-page, Fit to image / A4 / Letter, image-quality slider with exact output size, target-size slider capped by the page image sizes + KB input (never raises quality), page-navigable pinch-zoomable output preview with loading fade, SAF save | Implemented |
 | Export progress, cancellation, filename validation, post-write size verification | Implemented |
 | Share/Open exported PDF through content URIs (FileProvider / SAF grant) | Implemented |
-| On-device OCR runs automatically per page (and auto-runs on the OCR screen) with a short text preview, copy/share and remove; Latin, Devanagari, Chinese, Japanese and Korean models bundled, script auto-selected from the device locale and overridable in settings | Implemented |
+| On-device OCR on demand from the "Make PDF searchable (OCR)" screen: all bundled scripts preselected and toggleable, "Run OCR Now", short text preview, copy/share and remove; Latin, Devanagari, Chinese, Japanese and Korean models bundled | Implemented |
 | Multi-script OCR settings (enabled scripts, primary script, recognize-all) | Implemented |
 | Searchable PDF text layer | **Not implemented** (see limitations) |
 | Local library: list, rename, reopen, export, delete documents | Implemented |
