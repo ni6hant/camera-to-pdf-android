@@ -41,11 +41,11 @@ Verify what Play will read from the APK:
 
 ## Signing
 
-- Credentials live in `keystore.properties` (git-ignored). The keystore is `keystore.jks` in the repo root.
+- Signing happens outside the project: `built_version.bat` + `signing.init.gradle` read `keystore.properties` from the keystore folder (default `D:\@Projects\@AndroidApps\@KeyStore\for_making_apps`, or a path you pass). Nothing signing-related is stored in this repository.
 - Upload certificate: `CN=Nishant Nishant`, SHA-256 `2f0d80ce970b4d5a510a06c2f85ea06bd17277c7664607e32ea8f47a2746f099`.
-- **Back up `keystore.jks` and its passwords somewhere safe.** Losing the upload key means you can never update the listing unless you recover through Play support.
+- **Back up the keystore and its passwords somewhere safe.** Losing the upload key means you can never update the listing unless you recover through Play support.
 - Enable **Play App Signing** when creating the app (default). Google keeps the app signing key; the local keystore is the upload key.
-- Never commit `keystore.properties` or the keystore itself.
+- Never commit `keystore.properties`, the keystore, or the `dist/` output folder.
 
 ## Versioning rules
 

@@ -176,16 +176,16 @@ The debug APK is produced at `app\build\outputs\apk\debug\app-debug.apk` (about 
 
 See [PLAYSTORE.MD](PLAYSTORE.MD) for the full publishing guide (store listing, data safety answers, content rating, privacy policy text and checklist).
 
-Signing credentials are read from `keystore.properties` (git-ignored - never commit it). The keystore itself (`keystore.jks`), alias and passwords must be backed up securely; losing them means you can never update the Play listing.
+Signing material lives **outside** the repository (never commit it). `built_version.bat` and `signing.init.gradle` sign the release build from a `keystore.properties` in the default keystore folder, a path you pass, or `BIHARI_KEYSTORE_PROPERTIES`. The keystore, alias and passwords must be backed up securely; losing them means you can never update the Play listing.
 
 Build the signed artifacts:
 
 ```powershell
-.\gradlew.bat assembleRelease   # signed APK for direct install/testing
-.\gradlew.bat bundleRelease     # signed AAB for the Play Store
+.\built_version.bat                                   # default keystore folder
+.\built_version.bat "D:\path\to\keystore.properties"  # explicit signing material
 ```
 
-Outputs:
+Outputs are copied to `dist\<project>-<version>.apk` / `.aab` (git-ignored); the raw Gradle outputs remain at:
 - `app\build\outputs\apk\release\app-release.apk`
 - `app\build\outputs\bundle\release\app-release.aab`
 

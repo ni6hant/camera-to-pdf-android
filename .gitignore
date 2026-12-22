@@ -16,6 +16,9 @@ secrets.properties
 .env
 .env.*
 
+# Signed build outputs copied by built_version.bat
+/dist/
+
 # OS / temporary
 .DS_Store
 Thumbs.db
