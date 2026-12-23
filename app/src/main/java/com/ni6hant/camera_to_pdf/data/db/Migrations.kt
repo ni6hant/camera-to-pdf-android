@@ -52,3 +52,13 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
     }
 }
+
+/**
+ * Schema 3 stores the recognized word layout (normalized boxes) so the text
+ * can be embedded as a searchable layer in exported PDFs.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `pages` ADD COLUMN `ocrLayout` TEXT")
+    }
+}

@@ -223,11 +223,11 @@ Status of the requirements against the implemented Android app (`app/`, package 
 | FR-012..FR-017 page management, naming, drafts | Implemented | Thumbnails, count, reorder, delete with confirmation, duplicate, rotate, rename, restart persistence. |
 | FR-018..FR-023 PDF export | Implemented | Ordered pages, Fit-to-image/A4/Letter, quality slider with exact measured size, target-size fit, SAF + share, progress/cancel, post-write verification. |
 | FR-024..FR-025 OCR text | Implemented | On-device, bundled Latin/Devanagari/Chinese/Japanese/Korean models; per-page text with copy/share/remove. |
-| FR-026 searchable PDF | **Not implemented** | Should-priority; no verified invisible text layer (ADR-008). Image-only PDF remains available. |
-| FR-027 disclose limitations | Implemented | OCR disclaimer and failure states; searchable PDF not claimed. |
+| FR-026 searchable PDF | Implemented | Invisible text layer drawn from stored OCR word boxes over the page image; verified on device that text operators are embedded (PdfExporterInstrumentedTest). Only recognized words are searchable. |
+| FR-027 disclose limitations | Implemented | OCR disclaimer and failure states; export screen reports how many pages carry a text layer. |
 | FR-028..FR-030 UX, deletion, home actions | Implemented | Empty/loading/error states, confirmed deletion, home entry points. |
 | NFR-001..NFR-007 | Pass | Offline operation (no INTERNET permission), background processing, bounded decode, Android 16 device verified, testable boundaries, compression trade-off tested on device, drafts survive restart. |
 | NFR-008 accessibility | Partially verified | Content descriptions and touch targets are present; TalkBack was not exhaustively audited. |
 | NFR-009 no account/backend | Pass | No network permission, no backend. |
 
-Open questions from section 10 are resolved as built: OCR ships all five ML Kit scripts (Q-01); searchable PDF is treated as a non-blocking Should (Q-02); minSdk is 26 (Q-03); application ID is `com.ni6hant.camera_to_pdf` (Q-04).
+Open questions from section 10 are resolved as built: OCR ships all five ML Kit scripts (Q-01); searchable PDF was implemented as a non-blocking Should (Q-02); minSdk is 26 (Q-03); application ID is `com.ni6hant.camera_to_pdf` (Q-04).

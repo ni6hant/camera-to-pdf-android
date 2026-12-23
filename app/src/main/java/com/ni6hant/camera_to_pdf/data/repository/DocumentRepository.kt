@@ -7,6 +7,8 @@ import com.ni6hant.camera_to_pdf.core.model.EnhancementMode
 import com.ni6hant.camera_to_pdf.core.model.OcrStatus
 import com.ni6hant.camera_to_pdf.core.model.Page
 import com.ni6hant.camera_to_pdf.core.model.Quad
+import com.ni6hant.camera_to_pdf.core.ocr.OcrLayout
+import com.ni6hant.camera_to_pdf.core.ocr.OcrLayoutCodec
 import com.ni6hant.camera_to_pdf.core.storage.FileStore
 import com.ni6hant.camera_to_pdf.core.validation.PageOrder
 import com.ni6hant.camera_to_pdf.core.validation.QuadCodec
@@ -184,16 +186,27 @@ class DocumentRepository(
                 // Descending order avoids transient unique-index collisions.
                 .sortedByDescending { it.position }
                 .forEach { dao.updatePosition(it.id, it.position + 1) }
-            val copy = page.copy(id = newId, position = page.position + 1, ocrText = null, ocrStatus = OcrStatus.NONE.name)
+            val copy = page.copy(
+                id = newId,
+                position = page.position + 1,
+                ocrText = null,
+                ocrStatus = OcrStatus.NONE.name,
+                ocrLayout = null
+            )
             dao.insertPage(copy)
             dao.touchDocument(page.documentId, System.currentTimeMillis())
             newId
         }
     }
 
-    suspend fun updateOcr(pageId: String, text: String?, status: OcrStatus) = withContext(io) {
+    suspend fun updateOcr(
+        pageId: String,
+        text: String?,
+        status: OcrStatus,
+        layout: OcrLayout? = null
+    ) = withContext(io) {
         val page = dao.getPage(pageId) ?: return@withContext
-        dao.updateOcr(pageId, text, status.name)
+        dao.updateOcr(pageId, text, status.name, layout?.let(OcrLayoutCodec::encode))
         dao.touchDocument(page.documentId, System.currentTimeMillis())
     }
 
@@ -244,6 +257,7 @@ class DocumentRepository(
         height = height,
         crop = QuadCodec.decodeNormalized(cropGeometry),
         ocrText = ocrText,
-        ocrStatus = runCatching { OcrStatus.valueOf(ocrStatus) }.getOrDefault(OcrStatus.NONE)
+        ocrStatus = runCatching { OcrStatus.valueOf(ocrStatus) }.getOrDefault(OcrStatus.NONE),
+        ocrLayout = OcrLayoutCodec.decode(ocrLayout)
     )
 }

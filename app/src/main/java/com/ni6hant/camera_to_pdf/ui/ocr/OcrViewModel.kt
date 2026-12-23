@@ -7,6 +7,7 @@ import com.ni6hant.camera_to_pdf.core.model.OcrStatus
 import com.ni6hant.camera_to_pdf.core.model.Page
 import com.ni6hant.camera_to_pdf.core.ocr.OcrScript
 import com.ni6hant.camera_to_pdf.data.repository.DocumentRepository
+import com.ni6hant.camera_to_pdf.data.settings.SettingsRepository
 import com.ni6hant.camera_to_pdf.processing.Bitmaps
 import com.ni6hant.camera_to_pdf.processing.ocr.OcrEngine
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,7 @@ import java.io.File
 class OcrViewModel(
     private val repository: DocumentRepository,
     private val ocrEngine: OcrEngine,
+    private val settings: SettingsRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -39,13 +41,21 @@ class OcrViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    /** Scripts the user wants to try; every bundled script is selected by default. */
-    private val _selectedScripts = MutableStateFlow(OcrScript.entries.toSet())
+    /**
+     * Scripts the user wants to try. Starts from the saved preference (which
+     * follows the device language, always including Latin), so a mixed
+     * English/Hindi page recognizes both scripts out of the box.
+     */
+    private val _selectedScripts = MutableStateFlow(
+        settings.enabledScripts.value.ifEmpty { setOf(OcrScript.LATIN) }
+    )
     val selectedScripts: StateFlow<Set<OcrScript>> = _selectedScripts
 
     fun toggleScript(script: OcrScript) {
         val current = _selectedScripts.value
-        _selectedScripts.value = if (script in current) current - script else current + script
+        val next = if (script in current) current - script else current + script
+        _selectedScripts.value = next
+        if (next.isNotEmpty()) settings.setEnabledScripts(next)
     }
 
     /** Removes recognized text from a page (OCR stays off until re-run). */
@@ -73,7 +83,7 @@ class OcrViewModel(
                     .filter { only == null || it.id in only }
                 _progress.value = 0 to current.size
                 current.forEachIndexed { index, page ->
-                    repository.updateOcr(page.id, page.ocrText, OcrStatus.RUNNING)
+                    repository.updateOcr(page.id, page.ocrText, OcrStatus.RUNNING, page.ocrLayout)
                     try {
                         val bitmap = withContext(Dispatchers.IO) {
                             // The processed page already includes the rotation.
@@ -87,7 +97,7 @@ class OcrViewModel(
                                 when {
                                     result == null -> repository.updateOcr(page.id, null, OcrStatus.FAILED)
                                     result.text.isBlank() -> repository.updateOcr(page.id, null, OcrStatus.EMPTY)
-                                    else -> repository.updateOcr(page.id, result.text, OcrStatus.DONE)
+                                    else -> repository.updateOcr(page.id, result.text, OcrStatus.DONE, result.layout)
                                 }
                             } catch (e: Exception) {
                                 repository.updateOcr(page.id, null, OcrStatus.FAILED)

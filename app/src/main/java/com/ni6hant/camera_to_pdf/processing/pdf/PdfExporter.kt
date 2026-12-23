@@ -1,11 +1,14 @@
 package com.ni6hant.camera_to_pdf.processing.pdf
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import com.ni6hant.camera_to_pdf.core.model.ExportSettings
+import com.ni6hant.camera_to_pdf.core.ocr.OcrLayout
 import com.ni6hant.camera_to_pdf.core.model.ImageQuality
 import com.ni6hant.camera_to_pdf.processing.Bitmaps
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +21,12 @@ import kotlin.coroutines.coroutineContext
 
 data class PdfPageInput(
     val imagePath: String,
-    val rotationDegrees: Float
+    val rotationDegrees: Float,
+    /**
+     * Recognized word layout of the processed page image. When present, an
+     * invisible text layer is drawn over the image so the PDF is searchable.
+     */
+    val ocrLayout: OcrLayout? = null
 )
 
 data class PdfExportResult(val pageCount: Int)
@@ -80,6 +88,9 @@ class PdfExporter {
                     } finally {
                         if (scaled != bitmap) scaled.recycle()
                     }
+                    page.ocrLayout?.let { layout ->
+                        drawTextLayer(canvas, layout, spec)
+                    }
                     document.finishPage(pdfPage)
                 } finally {
                     if (bitmap != decoded) bitmap.recycle()
@@ -93,6 +104,39 @@ class PdfExporter {
             PdfExportResult(pages.size)
         } finally {
             document.close()
+        }
+    }
+
+    /**
+     * Draws the OCR words as fully transparent text at their image positions.
+     * The page still looks like the scan, but viewers can search, select and
+     * copy the recognized text. Skia shapes complex scripts (Devanagari,
+     * CJK) and embeds the needed font subsets in the PDF.
+     */
+    private fun drawTextLayer(canvas: Canvas, layout: OcrLayout, spec: PdfPageLayout.PageSpec) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // Alpha 0 is optimized away by the PDF backend; alpha 1 is
+            // invisible on screen but keeps the text in the content stream.
+            color = Color.argb(1, 0, 0, 0)
+            typeface = Typeface.DEFAULT
+        }
+        PdfTextLayout.runs(layout, spec).forEach { run ->
+            val width = run.right - run.left
+            val height = run.bottom - run.top
+            paint.textSize = height
+            paint.textScaleX = 1f
+            val measured = paint.measureText(run.text)
+            if (measured > 0f) {
+                paint.textScaleX = (width / measured).coerceIn(0.1f, 6f)
+            }
+            val metrics = paint.fontMetrics
+            val span = metrics.descent - metrics.ascent
+            val baseline = if (span > 0f) {
+                run.top - metrics.ascent * (height / span)
+            } else {
+                run.bottom
+            }
+            canvas.drawText(run.text, run.left, baseline, paint)
         }
     }
 

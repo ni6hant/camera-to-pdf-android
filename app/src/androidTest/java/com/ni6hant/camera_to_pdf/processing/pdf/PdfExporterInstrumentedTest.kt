@@ -12,16 +12,23 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ni6hant.camera_to_pdf.core.model.ExportSettings
 import com.ni6hant.camera_to_pdf.core.model.PageSizeOption
 import com.ni6hant.camera_to_pdf.core.model.ImageQuality
+import com.ni6hant.camera_to_pdf.core.ocr.OcrLayout
+import com.ni6hant.camera_to_pdf.core.ocr.OcrLine
+import com.ni6hant.camera_to_pdf.core.ocr.OcrScript
+import com.ni6hant.camera_to_pdf.core.ocr.OcrWord
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Random
+import java.util.zip.Inflater
 
 /**
  * Device-side PDF tests: validity, page count, page order (via page aspect
@@ -161,6 +168,66 @@ class PdfExporterInstrumentedTest {
         assertTrue("smaller ($smaller) < balanced ($balanced)", smaller < balanced)
         assertTrue("balanced ($balanced) < higher ($higher)", balanced < higher)
     }
+
+    @Test
+    fun textLayerIsEmbeddedWhenLayoutPresent() {
+        val page = writePage("searchable", 800, 1000, Color.WHITE)
+        val layout = OcrLayout(
+            listOf(
+                OcrLine(
+                    listOf(
+                        OcrWord("Hello", 0.1f, 0.1f, 0.4f, 0.16f, OcrScript.LATIN, 0.9f)
+                    )
+                )
+            )
+        )
+        val withText = File(dir, "with-text.pdf")
+        exportTo(
+            withText,
+            listOf(page.copy(ocrLayout = layout)),
+            ExportSettings(pageSize = PageSizeOption.FIT_IMAGE)
+        )
+        assertTrue("Expected text operators in the PDF", hasTextOperators(withText))
+
+        val withoutText = File(dir, "without-text.pdf")
+        exportTo(withoutText, listOf(page), ExportSettings(pageSize = PageSizeOption.FIT_IMAGE))
+        assertFalse("Image-only PDF should not contain text operators", hasTextOperators(withoutText))
+    }
+
+    /** Concatenates all Flate-compressed streams of a PDF (content and fonts). */
+    private fun inflatedStreams(pdf: File): String {
+        val bytes = pdf.readBytes()
+        val latin = String(bytes, Charsets.ISO_8859_1)
+        val out = StringBuilder()
+        var index = 0
+        while (true) {
+            val start = latin.indexOf("stream", index)
+            if (start < 0) break
+            var dataStart = start + "stream".length
+            if (latin.startsWith("\r\n", dataStart)) dataStart += 2
+            else if (latin.startsWith("\n", dataStart)) dataStart += 1
+            val end = latin.indexOf("endstream", dataStart)
+            if (end < 0) break
+            val data = bytes.copyOfRange(dataStart, end)
+            runCatching {
+                val inflater = Inflater()
+                inflater.setInput(data)
+                val buffer = ByteArray(64 * 1024)
+                val result = ByteArrayOutputStream()
+                while (!inflater.finished()) {
+                    val read = inflater.inflate(buffer)
+                    if (read == 0) break
+                    result.write(buffer, 0, read)
+                }
+                result.toByteArray()
+            }.getOrNull()?.let { out.append(String(it, Charsets.ISO_8859_1)) }
+            index = end + "endstream".length
+        }
+        return out.toString()
+    }
+
+    private fun hasTextOperators(pdf: File): Boolean =
+        Regex("""\b(Tj|TJ)\b""").containsMatchIn(inflatedStreams(pdf))
 
     @Test
     fun emptyPageListFails() {

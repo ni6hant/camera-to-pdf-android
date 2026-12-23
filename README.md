@@ -124,20 +124,21 @@ Implemented and verified. See the implementation status table below.
 | Enhancement presets: Original, Grayscale, Document (adaptive binarization), shown in-image with an Adjust crop toggle | Implemented |
 | Multi-page import review: pages committed automatically, top strip with cropped previews, selection and reordering, per-page remove (X) and add (+), per-page crop/enhancement/rotation | Implemented |
 | Arbitrary page rotation (0.1° resolution) with ±90/±1/±0.1 buttons and a ±45° fine slider; white-expanded page bounds | Implemented |
-| Local drafts via Room (schema v2 with migration) + app-private image files; survives restart; startup orphan cleanup | Implemented |
+| Local drafts via Room (schema v3 with migrations) + app-private image files; survives restart; startup orphan cleanup | Implemented |
 | PDF export: multi-page, Fit to image / A4 / Letter, image-quality slider with exact output size, target-size slider capped by the page image sizes + KB input (never raises quality), page-navigable pinch-zoomable output preview with loading fade, SAF save | Implemented |
 | Export progress, cancellation, filename validation, post-write size verification | Implemented |
 | Share/Open exported PDF through content URIs (FileProvider / SAF grant) | Implemented |
-| On-device OCR on demand from the "Make PDF searchable (OCR)" screen: all bundled scripts preselected and toggleable, "Run OCR Now", short text preview, copy/share and remove; Latin, Devanagari, Chinese, Japanese and Korean models bundled | Implemented |
-| Multi-script OCR settings (enabled scripts, primary script, recognize-all) | Implemented |
-| Searchable PDF text layer | **Not implemented** (see limitations) |
+| On-device OCR on demand from the OCR screen: script chips (defaults follow the saved/device-language selection, Latin always available), "Run OCR Now", short text preview, copy/share and remove; Latin, Devanagari, Chinese, Japanese and Korean models bundled | Implemented |
+| Multi-script OCR settings (enabled scripts, primary script) | Implemented |
+| Multi-script merging: every selected model runs and its words are merged per page, so English + Hindi (or any script mix) survives on the same page | Implemented |
+| Searchable PDF text layer: recognized word boxes are stored per page and drawn as invisible text over the page image on export | Implemented |
 | Local library: list, rename, reopen, export, delete documents | Implemented |
 | Unit + instrumentation + Compose UI tests | Implemented, all passing |
 
 ### Known limitations
 
-- **Searchable PDF** is not implemented. Android `PdfDocument` offers no reliable API for an invisible, correctly positioned text layer, and such a layer could not be verified across independent PDF viewers in this environment. OCR text extraction, review, copy and share are provided instead; image-only PDF export always remains available (SRS FR-052/FR-053).
-- Mixed-script pages use the best single recognizer; line-by-line merging of several scripts is not implemented. Handwriting is not guaranteed for any script.
+- **Searchable text accuracy** depends on OCR: only recognized words become searchable, and skewed pages, handwriting or unusual fonts can still be missed. Text selection boxes are approximate for skewed lines. Pages recognized before layout was stored must be re-run once from the OCR screen to gain a text layer.
+- Mixed-script merging is heuristic (script fit, confidence and box overlap), not language detection. It keeps words from different models, but a very low-confidence word can still be dropped or duplicated. Handwriting is not guaranteed for any script.
 - Automatic page detection is heuristic: cluttered backgrounds, pages filling the frame, or very low contrast can produce an imperfect quad. The manual corner editor is the recovery path.
 - Page reordering uses explicit "move earlier/later" actions rather than drag-and-drop.
 - Crop handles near the screen edge can conflict with Android gesture navigation; the crop canvas is inset to reduce this.
@@ -208,12 +209,13 @@ Release builds are minified with R8; if a library breaks at runtime only in rele
 | 4 | 1.2.1 | Closed testing (Alpha): package renamed to `com.ni6hant.camera_to_pdf`, privacy policy page |
 | 5 | 1.2.2 | Open testing (Beta) release |
 | 6 | 1.3.0 | Production release |
+| 7 | 1.4.0 | Searchable PDF text layer and multi-script word merging (English + Hindi on one page); OCR layout stored per page (Room schema v3) |
 
 Current values (edit `version.properties` before each store build):
 
 ```properties
-versionCode=6
-versionName=1.3.0
+versionCode=7
+versionName=1.4.0
 ```
 
 ## Play Store assets
@@ -232,8 +234,8 @@ Launcher icons are generated from the root `icon.png` source: adaptive foregroun
 
 ### Verified results (2026-12-19)
 
-- `.\gradlew.bat test` - 82 unit tests, 0 failures.
+- `.\gradlew.bat test` - 93 unit tests, 0 failures.
 - `.\gradlew.bat assembleDebug` - BUILD SUCCESSFUL.
 - `.\gradlew.bat lint` - BUILD SUCCESSFUL (no errors; version-update/style warnings only).
-- `.\gradlew.bat connectedDebugAndroidTest` - 27/27 tests passed on M2101K6P (Android 16), including a real two-finger pinch-zoom Compose UI test.
+- `.\gradlew.bat connectedDebugAndroidTest` - 31/31 tests passed on M2101K6P (Android 16), including a real two-finger pinch-zoom Compose UI test, the Room 2→3 migration, a mixed English/Hindi OCR page and a PDF text-layer check.
 - Manual device smoke tests: system-camera capture; gallery import; multi-page review with per-page X/+, reordering, 0.1° rotation and automatic OCR; Devanagari OCR on a Hindi fixture; export with exact size, target-size fit, page navigation and pinch preview; PDF opened in the system PDF viewer; draft reopened after force-stop/relaunch.

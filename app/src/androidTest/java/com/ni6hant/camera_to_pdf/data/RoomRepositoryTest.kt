@@ -6,6 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ni6hant.camera_to_pdf.core.model.EnhancementMode
 import com.ni6hant.camera_to_pdf.core.model.OcrStatus
+import com.ni6hant.camera_to_pdf.core.ocr.OcrLayout
+import com.ni6hant.camera_to_pdf.core.ocr.OcrLine
+import com.ni6hant.camera_to_pdf.core.ocr.OcrScript
+import com.ni6hant.camera_to_pdf.core.ocr.OcrWord
 import com.ni6hant.camera_to_pdf.core.storage.FileStore
 import com.ni6hant.camera_to_pdf.data.db.AppDatabase
 import com.ni6hant.camera_to_pdf.data.repository.DocumentRepository
@@ -15,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -134,10 +139,48 @@ class RoomRepositoryTest {
     fun ocrResultPersists() = runBlocking {
         val docId = createDoc()
         val ids = addPages(docId, 1)
-        repository.updateOcr(ids[0], "recognized text", OcrStatus.DONE)
+        val layout = OcrLayout(
+            listOf(
+                OcrLine(
+                    listOf(
+                        OcrWord("recognized", 0.1f, 0.2f, 0.4f, 0.3f, OcrScript.LATIN, 0.9f),
+                        OcrWord("text", 0.45f, 0.2f, 0.6f, 0.3f, OcrScript.LATIN, 0.8f)
+                    )
+                )
+            )
+        )
+        repository.updateOcr(ids[0], "recognized text", OcrStatus.DONE, layout)
         val page = repository.getPage(ids[0])
         assertEquals("recognized text", page?.ocrText)
         assertEquals(OcrStatus.DONE, page?.ocrStatus)
+        assertEquals(layout, page?.ocrLayout)
+    }
+
+    @Test
+    fun updatePageImageClearsOcr() = runBlocking {
+        val docId = createDoc()
+        val ids = addPages(docId, 1)
+        val page = repository.getPage(ids[0])!!
+        val layout = OcrLayout(
+            listOf(OcrLine(listOf(OcrWord("hello", 0.1f, 0.1f, 0.3f, 0.2f, OcrScript.LATIN))))
+        )
+        repository.updateOcr(ids[0], "hello", OcrStatus.DONE, layout)
+
+        repository.updatePageImage(
+            pageId = ids[0],
+            processedPath = page.processedPath,
+            thumbnailPath = page.thumbnailPath,
+            width = 200,
+            height = 200,
+            enhancement = EnhancementMode.DOCUMENT,
+            rotationDegrees = 90f,
+            crop = null
+        )
+
+        val updated = repository.getPage(ids[0])
+        assertNull(updated?.ocrText)
+        assertEquals(OcrStatus.NONE, updated?.ocrStatus)
+        assertNull(updated?.ocrLayout)
     }
 
     @Test

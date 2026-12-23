@@ -11,6 +11,7 @@ import com.ni6hant.camera_to_pdf.core.ocr.OcrScript
 import com.ni6hant.camera_to_pdf.data.settings.SettingsRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -56,6 +57,41 @@ class MultiScriptOcrInstrumentedTest {
             } finally {
                 bitmap.recycle()
             }
+        }
+    }
+
+    @Test
+    fun mixedEnglishAndHindiPageKeepsBothScripts() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val engine = MultiScriptOcrEngine(
+            settings = SettingsRepository(context),
+            deviceLanguages = { listOf("en-US") }
+        )
+        val bitmap = Bitmap.createBitmap(900, 420, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint().apply {
+            color = Color.BLACK
+            textSize = 72f
+            isAntiAlias = true
+        }
+        canvas.drawText("Hello", 40f, 120f, paint)
+        canvas.drawText("नमस्ते", 40f, 280f, paint)
+        try {
+            val result = engine.recognize(
+                bitmap,
+                setOf(OcrScript.LATIN, OcrScript.DEVANAGARI)
+            )
+            assertNotNull("No result", result)
+            val text = result!!.text
+            assertTrue("Expected Latin text in: $text", text.any { it in 'A'..'Z' || it in 'a'..'z' })
+            assertTrue(
+                "Expected Devanagari text in: $text",
+                text.any { it.code in 0x0900..0x097F }
+            )
+            assertNotNull("Merged layout missing", result.layout)
+        } finally {
+            bitmap.recycle()
         }
     }
 }

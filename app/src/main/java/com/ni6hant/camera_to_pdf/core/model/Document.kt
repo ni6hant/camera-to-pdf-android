@@ -1,5 +1,7 @@
 package com.ni6hant.camera_to_pdf.core.model
 
+import com.ni6hant.camera_to_pdf.core.ocr.OcrLayout
+
 /** Metadata for a saved document. Pages are ordered by [Page.position]. */
 data class Document(
     val id: String,
@@ -28,7 +30,9 @@ data class Page(
     /** Crop quad in normalized 0..1 source coordinates, used for reprocessing. */
     val crop: Quad?,
     val ocrText: String?,
-    val ocrStatus: OcrStatus
+    val ocrStatus: OcrStatus,
+    /** Recognized word layout used for the searchable PDF text layer. */
+    val ocrLayout: OcrLayout? = null
 )
 
 enum class OcrStatus { NONE, RUNNING, DONE, FAILED, EMPTY }

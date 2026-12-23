@@ -133,6 +133,6 @@ The page states that the app collects no data, processes everything on-device, h
 
 Play may warn that the bundle contains native code without debug symbols. The only native code is in bundled ML Kit/AndroidX libraries (`libmlkit_google_ocr_pipeline.so`, `libimage_processing_util_jni.so`, `libsurface_util_jni.so`, `libandroidx.graphics.path.so`), and they are shipped already stripped - there are no symbols to upload. `debugSymbolLevel = "FULL"` is set for release builds, so symbols will be packaged automatically if a future native dependency ships them. The warning is advisory and does not block review.
 
-## Known limitation to keep in mind
+## OCR and searchable PDFs
 
-The OCR screen is labelled "Make PDF searchable (OCR)", but the exported PDF is currently image-only: recognized text is shown, copied and shared, but it is not embedded as a text layer, so the PDF itself is not yet searchable. Mention it in the release notes if the label is questioned, or implement the text layer before relying on the wording.
+The exported PDF embeds the page image plus an invisible text layer built from the recognized word boxes, so text can be searched, selected and copied in PDF viewers. Two limits remain: only recognized words are searchable, and pages OCR'd before the layout was stored must be re-run once from the OCR screen. Mixed-script pages (for example English and Hindi) keep words from every selected recognizer.

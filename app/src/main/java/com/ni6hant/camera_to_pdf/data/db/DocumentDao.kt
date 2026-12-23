@@ -81,7 +81,8 @@ interface DocumentDao {
     @Query(
         "UPDATE pages SET processedPath = :processedPath, thumbnailPath = :thumbnailPath, " +
             "width = :width, height = :height, enhancement = :enhancement, " +
-            "rotationDegrees = :rotation, cropGeometry = :crop WHERE id = :id"
+            "rotationDegrees = :rotation, cropGeometry = :crop, " +
+            "ocrText = NULL, ocrStatus = 'NONE', ocrLayout = NULL WHERE id = :id"
     )
     suspend fun updatePageImage(
         id: String,
@@ -94,10 +95,10 @@ interface DocumentDao {
         crop: String
     )
 
-    @Query("UPDATE pages SET ocrText = :text, ocrStatus = :status WHERE id = :id")
-    suspend fun updateOcr(id: String, text: String?, status: String)
+    @Query("UPDATE pages SET ocrText = :text, ocrStatus = :status, ocrLayout = :layout WHERE id = :id")
+    suspend fun updateOcr(id: String, text: String?, status: String, layout: String?)
 
-    @Query("UPDATE pages SET ocrText = NULL, ocrStatus = 'NONE' WHERE documentId = :documentId")
+    @Query("UPDATE pages SET ocrText = NULL, ocrStatus = 'NONE', ocrLayout = NULL WHERE documentId = :documentId")
     suspend fun clearOcr(documentId: String)
 
     @Query("DELETE FROM pages WHERE id = :id")

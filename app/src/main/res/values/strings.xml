@@ -44,6 +44,11 @@
     <string name="export_failed">Export failed. Your draft is safe.</string>
     <string name="ocr_note">Text recognition runs on this device. Accuracy is not guaranteed; review the text.</string>
     <string name="ocr_running">Recognizing text…</string>
+    <string name="ocr_scripts_hint">Results from the selected scripts are merged per page, so mixed-language pages keep text from each. More scripts take longer.</string>
+    <string name="ocr_relayout_hint">Run OCR again to make this page searchable in the PDF.</string>
+    <string name="export_searchable_all">Searchable text layer: all %1$d pages.</string>
+    <string name="export_searchable_some">Searchable text layer: %1$d of %2$d pages. Run OCR on the rest to make them searchable.</string>
+    <string name="export_searchable_none">Image-only PDF. Run OCR to add a searchable text layer.</string>
     <string name="ocr_empty">No text was recognized on this page.</string>
     <string name="ocr_unavailable">Text recognition is unavailable on this device.</string>
     <string name="delete_page_title">Delete page?</string>

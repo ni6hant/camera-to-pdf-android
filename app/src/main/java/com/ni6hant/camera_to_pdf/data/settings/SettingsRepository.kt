@@ -21,9 +21,6 @@ class SettingsRepository(context: Context) {
     private val _primaryScript = MutableStateFlow(loadPrimaryScript())
     val primaryScript: StateFlow<OcrScript?> = _primaryScript
 
-    private val _recognizeAll = MutableStateFlow(prefs.getBoolean(KEY_RECOGNIZE_ALL, false))
-    val recognizeAll: StateFlow<Boolean> = _recognizeAll
-
     fun setEnabledScripts(scripts: Set<OcrScript>) {
         val normalized = scripts.ifEmpty { setOf(OcrScript.LATIN) }
         prefs.edit().putStringSet(KEY_ENABLED, normalized.map { it.name }.toSet()).apply()
@@ -35,11 +32,6 @@ class SettingsRepository(context: Context) {
             if (script == null) remove(KEY_PRIMARY) else putString(KEY_PRIMARY, script.name)
         }.apply()
         _primaryScript.value = script
-    }
-
-    fun setRecognizeAll(value: Boolean) {
-        prefs.edit().putBoolean(KEY_RECOGNIZE_ALL, value).apply()
-        _recognizeAll.value = value
     }
 
     private fun loadEnabledScripts(): Set<OcrScript> {
@@ -59,6 +51,5 @@ class SettingsRepository(context: Context) {
     private companion object {
         const val KEY_ENABLED = "enabled_scripts"
         const val KEY_PRIMARY = "primary_script"
-        const val KEY_RECOGNIZE_ALL = "recognize_all"
     }
 }

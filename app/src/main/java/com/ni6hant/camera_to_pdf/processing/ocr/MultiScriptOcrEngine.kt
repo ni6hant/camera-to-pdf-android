@@ -2,7 +2,7 @@ package com.ni6hant.camera_to_pdf.processing.ocr
 
 import android.graphics.Bitmap
 import android.os.LocaleList
-import com.ni6hant.camera_to_pdf.core.ocr.OcrResultScorer
+import com.ni6hant.camera_to_pdf.core.ocr.OcrMerger
 import com.ni6hant.camera_to_pdf.core.ocr.OcrScript
 import com.ni6hant.camera_to_pdf.core.ocr.ScriptSelector
 import com.ni6hant.camera_to_pdf.data.settings.SettingsRepository
@@ -23,10 +23,13 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Runs the bundled ML Kit recognizers for the configured scripts and keeps the
- * best result. Recognizers are created lazily and run one at a time to bound
- * memory; if the first result is already substantial the remaining scripts are
- * skipped unless "recognize all" is enabled.
+ * Runs the bundled ML Kit recognizers for the selected scripts and merges
+ * their output into one page layout. Recognizers are created lazily and run
+ * one at a time to bound memory.
+ *
+ * Merging matters for mixed-script pages (for example English and Hindi on
+ * the same document): each model only reads its own script, so their results
+ * are combined word by word instead of keeping a single best page result.
  *
  * Everything runs on-device; no content leaves the phone.
  */
@@ -42,18 +45,14 @@ class MultiScriptOcrEngine(
     override suspend fun recognize(bitmap: Bitmap, scripts: Set<OcrScript>): OcrResult? =
         withContext(Dispatchers.Default) {
             val ordered = resolveScripts(scripts)
-            var best: OcrResult? = null
-            var bestScore = Int.MIN_VALUE
+            val results = mutableListOf<OcrResult>()
             for (script in ordered) {
                 val result = runCatching { recognizeWith(script, bitmap) }.getOrNull() ?: continue
-                val score = OcrResultScorer.score(result, script)
-                if (score > bestScore) {
-                    bestScore = score
-                    best = result
-                }
-                if (bestScore >= FAST_PATH_SCORE && !settings.recognizeAll.value) break
+                results += result
             }
-            best
+            if (results.isEmpty()) return@withContext null
+            OcrMerger.merge(results, bitmap.width, bitmap.height)
+                ?: results.maxByOrNull { result -> result.blocks.sumOf { it.text.length } }
         }
 
     /** Enabled scripts, ordered by primary script then device-locale affinity. */
@@ -84,7 +83,7 @@ class MultiScriptOcrEngine(
                     if (continuation.isActive) continuation.resumeWithException(error)
                 }
         }
-        return recognized.toOcrResult()
+        return recognized.toOcrResult(script, bitmap.width, bitmap.height)
     }
 
     private fun optionsFor(script: OcrScript): TextRecognizerOptionsInterface = when (script) {
@@ -93,10 +92,5 @@ class MultiScriptOcrEngine(
         OcrScript.CHINESE -> ChineseTextRecognizerOptions.Builder().build()
         OcrScript.JAPANESE -> JapaneseTextRecognizerOptions.Builder().build()
         OcrScript.KOREAN -> KoreanTextRecognizerOptions.Builder().build()
-    }
-
-    private companion object {
-        /** Enough text to trust the first recognizer without trying others. */
-        const val FAST_PATH_SCORE = 60
     }
 }

@@ -102,6 +102,12 @@ fun OcrScreen(viewModel: OcrViewModel, onBack: () -> Unit) {
                     )
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.ocr_scripts_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { viewModel.runAll() },
@@ -200,6 +206,14 @@ private fun OcrPageCard(
                 val preview = text.lineSequence().take(4).joinToString("\n")
                     .let { if (it.length < text.length) "$it…" else it }
                 Text(text = preview, style = MaterialTheme.typography.bodyMedium)
+                if (page.ocrLayout == null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.ocr_relayout_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             if (!text.isNullOrBlank() || page.ocrStatus != OcrStatus.NONE) {
                 TextButton(onClick = onRemove) { Text("Remove OCR") }

@@ -43,7 +43,9 @@ data class PageEntity(
     @ColumnInfo(defaultValue = "0,0;1,0;1,1;0,1")
     val cropGeometry: String,
     val ocrText: String?,
-    val ocrStatus: String
+    val ocrStatus: String,
+    /** Base64-encoded [com.ni6hant.camera_to_pdf.core.ocr.OcrLayout], or null. */
+    val ocrLayout: String? = null
 )
 
 /** Projection carrying the derived page count for document lists. */

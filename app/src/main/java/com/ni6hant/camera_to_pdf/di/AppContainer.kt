@@ -30,7 +30,10 @@ class AppContainer(context: Context) {
         appContext,
         AppDatabase::class.java,
         "camera-to-pdf.db"
-    ).addMigrations(com.ni6hant.camera_to_pdf.data.db.MIGRATION_1_2)
+    ).addMigrations(
+        com.ni6hant.camera_to_pdf.data.db.MIGRATION_1_2,
+        com.ni6hant.camera_to_pdf.data.db.MIGRATION_2_3
+    )
         .build()
 
     val fileStore = FileStore(appContext.filesDir)

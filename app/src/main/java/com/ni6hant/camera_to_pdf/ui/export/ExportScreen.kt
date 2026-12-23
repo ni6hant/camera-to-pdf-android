@@ -127,6 +127,7 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
     val filenameValid = baseName.isNotBlank() &&
         FilenameValidator.isValid(FilenameValidator.ensurePdfExtension(baseName))
     val exporting = exportState is ExportUiState.Exporting
+    val searchablePages = pages.count { it.ocrLayout != null }
 
     Scaffold(
         topBar = {
@@ -169,6 +170,20 @@ fun ExportScreen(viewModel: ExportViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (pages.isNotEmpty()) {
+                Text(
+                    text = when {
+                        searchablePages == pages.size ->
+                            stringResource(R.string.export_searchable_all, pages.size)
+                        searchablePages == 0 ->
+                            stringResource(R.string.export_searchable_none)
+                        else ->
+                            stringResource(R.string.export_searchable_some, searchablePages, pages.size)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(Modifier.height(12.dp))
 
             OutlinedTextField(

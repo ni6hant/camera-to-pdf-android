@@ -73,6 +73,7 @@ fun ocrFactory(container: AppContainer) = viewModelFactory {
         OcrViewModel(
             repository = container.repository,
             ocrEngine = container.ocrEngine,
+            settings = container.settingsRepository,
             savedStateHandle = handle
         )
     }

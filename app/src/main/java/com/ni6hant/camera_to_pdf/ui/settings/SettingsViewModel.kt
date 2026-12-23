@@ -10,7 +10,6 @@ class SettingsViewModel(
 
     val enabledScripts = settings.enabledScripts
     val primaryScript = settings.primaryScript
-    val recognizeAll = settings.recognizeAll
 
     fun toggleScript(script: OcrScript, enabled: Boolean) {
         val current = enabledScripts.value.toMutableSet()
@@ -19,6 +18,4 @@ class SettingsViewModel(
     }
 
     fun setPrimaryScript(script: OcrScript?) = settings.setPrimaryScript(script)
-
-    fun setRecognizeAll(value: Boolean) = settings.setRecognizeAll(value)
 }

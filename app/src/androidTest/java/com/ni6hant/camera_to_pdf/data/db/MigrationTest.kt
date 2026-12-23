@@ -49,4 +49,29 @@ class MigrationTest {
             }
         }
     }
+
+    @Test
+    fun migrate2To3_addsOcrLayoutColumn() {
+        val dbName = "migration-test-2.db"
+        helper.createDatabase(dbName, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO documents (id, title, createdAt, updatedAt, status) VALUES ('d1', 'Doc', 1, 2, 'DRAFT')"
+            )
+            db.execSQL(
+                "INSERT INTO pages (id, documentId, position, sourcePath, processedPath, thumbnailPath, " +
+                    "rotationDegrees, enhancement, width, height, cropGeometry, ocrText, ocrStatus) VALUES " +
+                    "('p1', 'd1', 0, 's.jpg', 'p.jpg', 't.jpg', 0, 'ORIGINAL', 100, 200, " +
+                    "'0,0;1,0;1,1;0,1', 'hello', 'DONE')"
+            )
+        }
+
+        helper.runMigrationsAndValidate(dbName, 3, true, MIGRATION_2_3).use { migrated ->
+            migrated.query("SELECT ocrText, ocrStatus, ocrLayout FROM pages").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("hello", cursor.getString(0))
+                assertEquals("DONE", cursor.getString(1))
+                assertTrue(cursor.isNull(2))
+            }
+        }
+    }
 }

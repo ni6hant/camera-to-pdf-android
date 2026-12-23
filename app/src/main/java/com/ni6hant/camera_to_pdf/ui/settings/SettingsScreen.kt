@@ -20,7 +20,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -38,7 +37,6 @@ import com.ni6hant.camera_to_pdf.core.ocr.OcrScript
 fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val enabledScripts by viewModel.enabledScripts.collectAsStateWithLifecycle()
     val primaryScript by viewModel.primaryScript.collectAsStateWithLifecycle()
-    val recognizeAll by viewModel.recognizeAll.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -108,25 +106,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     selected = primaryScript == script,
                     onClick = { viewModel.setPrimaryScript(script) }
                 )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Recognize all enabled scripts", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Slower, but better for mixed-language pages.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = recognizeAll, onCheckedChange = viewModel::setRecognizeAll)
             }
         }
     }
