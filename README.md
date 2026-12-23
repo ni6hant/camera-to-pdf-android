@@ -1,6 +1,9 @@
 # Camera-to-PDF Creator
 
-A native Android application that turns camera captures and gallery images into clean, organised PDF documents. The core experience detects document edges, corrects perspective, enhances readability, supports multi-page editing, runs on-device OCR, and exports shareable PDFs. The app is implemented in this repository (`app/`).
+A native Android application that turns camera captures and gallery images into clean, organised PDF documents. The core experience detects document edges, corrects perspective, enhances readability, supports multi-page editing, runs on-device OCR, and exports shareable PDFs.
+
+[![Get it on Google Play](app/assets/play.png)](https://play.google.com/store/apps/details?id=com.ni6hant.camera_to_pdf)
+[![Get it on GitHub](app/assets/github.png)](https://github.com/ni6hant/camera-to-pdf-android/releases)
 
 ## Problem and objectives
 
